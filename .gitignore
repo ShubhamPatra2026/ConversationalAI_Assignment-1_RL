@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+# runtime data (re-created from seed on first run)
+data/library.db*
+data/memory.db*
+data/state/
+results/run_*/
+results/*_data/
+# NOTE: logs/servicemate_log.jsonl from the FINAL runs must be committed unedited:
+#   git add -f logs/servicemate_log.jsonl
+logs/*.jsonl
