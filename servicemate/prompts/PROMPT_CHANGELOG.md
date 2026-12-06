@@ -1,0 +1,22 @@
+# System prompt changelog (Task 2a)
+
+## v1 (`system_prompt_v1.txt`) – first draft
+One line: role + "be friendly". No session date, no rules, no scope, no honesty rules.
+
+Problems we expected / measure with `eval/run_tests.py --prompt v1`:
+* answers rule questions from the model's own knowledge → wrong or OLD fee (guard: "ungrounded amount")
+* claims "I have reserved it" before the member confirmed (guard: "unsupported success claim")
+* engages with out-of-scope requests
+
+## v2 (`system_prompt_v2.txt`) – improved
+| Change | Why | Metric to compare (v1 → v2) |
+|---|---|---|
+| Inject session date + "RULES VALID TODAY" snapshot (from RuleBook) and upcoming changes | Challenge 5: only today's version may be used | rule-question accuracy (CR cases), guard `ungrounded amount` count |
+| Hard rule 2/3: never claim a change without ok=true tool result; changes only after confirmation | Company complaint #2 | guard `unsupported success claim` count, false-success rate |
+| Explicit scope + one-sentence refusal | Out-of-scope handling | OOS pass rate |
+| Ask for exactly the missing detail | Missing-detail cases | MD pass rate |
+| Consent before remembering; only use relevant memory | Privacy (4d) | – |
+| Style: ≤4 sentences, ₹, ISO dates | Shorter replies = fewer output tokens | completion tokens / reply |
+
+Fill in the measured numbers from `results/prompt_v1_summary.json` vs `results/final_react_summary.json`
+and the `guard` counts from `python eval/report_from_log.py --tags prompt_v1 final_react`.

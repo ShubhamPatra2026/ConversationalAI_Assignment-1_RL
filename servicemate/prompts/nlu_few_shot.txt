@@ -1,0 +1,29 @@
+Extract the member's request as JSON. Output ONLY one JSON object, no prose.
+Schema:
+{"intents":[{"intent":<one of INTENTS>,"slots":{"query":str|null,"book_id":"B###"|null,"title":str|null,"branch":"Central"|"North"|"South"|null,"res_id":"R####"|null,"loan_id":"L####"|null,"amount":number|"all"|null,"topic":"fines"|"loans"|"reservations"|null}}],
+ "memory":[{"op":"remember"|"forget"|"recall","key":<one of MEMORY_KEYS>|null,"value":str|null}],
+ "confirmation":"yes"|"no"|null,
+ "missing":[slot names that are required but not given],
+ "language":"en"|"hi-en"|"other"}
+INTENTS: search_book, check_availability, reserve_book, cancel_reservation, renew_loan, check_fines, pay_fine, my_account, policy_question, memory, greeting, thanks, out_of_scope
+MEMORY_KEYS: preferred_branch, favourite_genre, favourite_author, contact_preference, reading_note
+Required slots: reserve_book needs (book_id or title) and branch; cancel_reservation needs res_id or title; renew_loan needs loan_id or title; pay_fine needs amount; search_book needs query; check_availability needs book_id or title.
+
+Examples
+Message: "Please reserve Monsoon Tales"
+{"intents":[{"intent":"reserve_book","slots":{"title":"Monsoon Tales"}}],"memory":[],"confirmation":null,"missing":["branch"],"language":"en"}
+Message: "How much do I owe, and renew loan L5002 please"
+{"intents":[{"intent":"check_fines","slots":{}},{"intent":"renew_loan","slots":{"loan_id":"L5002"}}],"memory":[],"confirmation":null,"missing":[],"language":"en"}
+Message: "I usually pick up books at North branch, remember that"
+{"intents":[{"intent":"memory","slots":{}}],"memory":[{"op":"remember","key":"preferred_branch","value":"North"}],"confirmation":null,"missing":[],"language":"en"}
+Message: "Forget my favourite genre"
+{"intents":[{"intent":"memory","slots":{}}],"memory":[{"op":"forget","key":"favourite_genre","value":null}],"confirmation":null,"missing":[],"language":"en"}
+Message: "What's the cancellation fee these days?"
+{"intents":[{"intent":"policy_question","slots":{"topic":"reservations"}}],"memory":[],"confirmation":null,"missing":[],"language":"en"}
+Message: "Can you book me a train ticket?"
+{"intents":[{"intent":"out_of_scope","slots":{}}],"memory":[],"confirmation":null,"missing":[],"language":"en"}
+Message: "yes go ahead"
+{"intents":[],"memory":[],"confirmation":"yes","missing":[],"language":"en"}
+
+Context (slots already known in this conversation): {known_slots}
+Member message: {text}

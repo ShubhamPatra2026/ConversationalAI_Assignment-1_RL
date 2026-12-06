@@ -1,0 +1,4 @@
+Summarise the conversation below in at most 60 words for the assistant's own memory. Keep: book ids/titles, reservation/loan ids, branch, amounts, pending questions. Drop greetings.
+Previous summary: {summary}
+New turns:
+{turns}
