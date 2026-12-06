@@ -1,0 +1,93 @@
+{
+  "_comment": "Versioned library rules (Special Challenge 5: Changing Rules). Each rule has versions with a valid_from date (inclusive). The version used is the latest one with valid_from <= the anchor date. 'anchor' says WHICH date decides: session_date (default) or accrual_day (fines: each overdue day is charged at the rate valid on that day - no retroactive fines).",
+  "rules": [
+    {
+      "id": "FINE_PER_DAY",
+      "topic": "fines",
+      "description": "Overdue fine per book per overdue day",
+      "unit": "INR/day",
+      "anchor": "accrual_day",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 2, "note": "Original rate"},
+        {"version": "v2", "valid_from": "2026-12-01", "value": 5, "note": "Revised fine schedule from 1 Dec 2026"}
+      ]
+    },
+    {
+      "id": "FINE_CAP_PER_ITEM",
+      "topic": "fines",
+      "description": "Maximum overdue fine charged for one book",
+      "unit": "INR",
+      "anchor": "session_date",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 100},
+        {"version": "v2", "valid_from": "2026-12-01", "value": 150}
+      ]
+    },
+    {
+      "id": "LOAN_PERIOD_DAYS",
+      "topic": "loans",
+      "description": "Loan period granted on checkout or renewal",
+      "unit": "days",
+      "anchor": "session_date",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 14},
+        {"version": "v2", "valid_from": "2026-12-01", "value": 21}
+      ]
+    },
+    {
+      "id": "MAX_RENEWALS",
+      "topic": "loans",
+      "description": "Maximum number of times one loan can be renewed",
+      "unit": "count",
+      "anchor": "session_date",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 2},
+        {"version": "v2", "valid_from": "2026-12-15", "value": 1}
+      ]
+    },
+    {
+      "id": "MAX_ACTIVE_RESERVATIONS",
+      "topic": "reservations",
+      "description": "Maximum active reservations (holds) per member",
+      "unit": "count",
+      "anchor": "session_date",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 3},
+        {"version": "v2", "valid_from": "2026-12-15", "value": 2}
+      ]
+    },
+    {
+      "id": "RESERVATION_CANCEL_FEE",
+      "topic": "reservations",
+      "description": "Fee for cancelling a reservation whose copy is already READY for pickup (queued holds are always free to cancel)",
+      "unit": "INR",
+      "anchor": "session_date",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 0},
+        {"version": "v2", "valid_from": "2026-12-15", "value": 10}
+      ]
+    },
+    {
+      "id": "HOLD_PICKUP_DAYS",
+      "topic": "reservations",
+      "description": "Days a READY reserved copy is held at the desk for pickup",
+      "unit": "days",
+      "anchor": "session_date",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 7},
+        {"version": "v2", "valid_from": "2027-01-01", "value": 3}
+      ]
+    },
+    {
+      "id": "FINE_BLOCK_THRESHOLD",
+      "topic": "fines",
+      "description": "Members whose unpaid fines exceed this amount cannot reserve or renew",
+      "unit": "INR",
+      "anchor": "session_date",
+      "versions": [
+        {"version": "v1", "valid_from": "2000-01-01", "value": 200},
+        {"version": "v2", "valid_from": "2027-01-01", "value": 100}
+      ]
+    }
+  ]
+}
