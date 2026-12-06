@@ -22,11 +22,11 @@ conda activate servicemate
 ## 3. Get the code
 ```bash
 # Option A – the VDI can reach GitHub
-git clone https://github.com/<your-org>/ConversationalAI_Assignment1_RL.git
-cd ConversationalAI_Assignment1_RL
+git clone https://github.com/<your-org>/ConversationalAI_Assignment-1_RL.git
+cd ConversationalAI_Assignment-1_RL
 
 # Option B – GitHub is blocked: upload the ZIP to the VDI, then
-unzip ConversationalAI_Assignment1_RL.zip && cd ConversationalAI_Assignment1_RL
+unzip ConversationalAI_Assignment-1_RL.zip && cd ConversationalAI_Assignment-1_RL
 ```
 
 ## 4. Install dependencies
