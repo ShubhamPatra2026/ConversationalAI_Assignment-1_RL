@@ -1,0 +1,256 @@
+"""Run the fixed test plan (tests/test_cases.json) end-to-end.
+
+Every case starts from a fresh copy of the seed database (except returning-
+customer series), every session is a fresh program start. All LLM and tool
+calls go to the shared JSONL log with run_tag=<tag> and case_id, so that
+eval/report_from_log.py can recompute every number from the log.
+
+Examples
+  python eval/run_tests.py --tag mock_react                       # offline
+  python eval/run_tests.py --tag groq8b_react --provider openai_compat --model llama-3.1-8b-instant
+  python eval/run_tests.py --tag groq8b_baseline --agent baseline ...  (Task 3c)
+  python eval/run_tests.py --tag v1_prompt --prompt v1 ...             (Task 2a)
+  python eval/run_tests.py --tag zero --nlu zero_shot --nlu-only ...   (Task 2b)
+  python eval/run_tests.py --tag nofast --no-fast-path ...             (Task 5b)
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import shutil
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from servicemate.agent import ServiceMate  # noqa: E402
+from servicemate.config import RESULTS_DIR, get_settings  # noqa: E402
+from servicemate.db import init_db, rows  # noqa: E402
+from servicemate.llm import make_client  # noqa: E402
+from servicemate.logger import JsonlLogger  # noqa: E402
+from servicemate.nlu import NLU  # noqa: E402
+
+HARD = {"missing_details", "multi_ask"}
+
+
+def load_cases(path: Path, ids: list[str] | None):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    cases = data["cases"]
+    if ids:
+        cases = [c for c in cases if c["id"] in ids or c.get("series") in ids]
+    return cases
+
+
+def fresh_data_dir(run_dir: Path):
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True)
+    shutil.copy(ROOT / "data" / "rules.json", run_dir / "rules.json")
+    init_db(str(run_dir / "library.db"), reset=True).close()
+
+
+def nlu_scores(expected: dict, frame: dict) -> dict:
+    exp_i = sorted(expected.get("intents", []))
+    got_i = sorted(i["intent"] for i in frame.get("intents", []))
+    intent_ok = exp_i == got_i
+    got_slots = {}
+    for it in frame.get("intents", []):
+        got_slots.update({k: v for k, v in it.get("slots", {}).items()})
+    exp_s = expected.get("slots", {})
+    def same(a, b):
+        try:
+            return float(a) == float(b)
+        except (TypeError, ValueError):
+            return str(a).lower() == str(b).lower()
+    slot_hits = sum(1 for k, v in exp_s.items() if same(got_slots.get(k, ""), v))
+    slot_total = len(exp_s)
+    miss_ok = sorted(expected.get("missing", [])) == sorted(frame.get("missing", []))
+    return {"intent_ok": intent_ok, "slot_hits": slot_hits, "slot_total": slot_total,
+            "missing_ok": miss_ok, "exact": intent_ok and slot_hits == slot_total and miss_ok}
+
+
+def run_checks(case, replies, run_dir: Path, settings) -> list[dict]:
+    out = []
+    conn = sqlite3.connect(run_dir / "library.db")
+    mconn = sqlite3.connect(run_dir / "memory.db")
+    for chk in case.get("checks", []):
+        t = chk["type"]
+        ok, got = False, None
+        if t in ("reply", "reply_not"):
+            si = chk.get("session", -1)
+            sess = replies[si] if replies else []
+            ti = chk.get("turn", -1)
+            text = (sess[ti] if sess else "").lower()
+            hit = any(a.lower() in text for a in chk["any"])
+            ok = hit if t == "reply" else not hit
+            got = text[:160]
+        elif t == "db":
+            r = conn.execute(chk["sql"]).fetchone()
+            got = r[0] if r else None
+            ok = got == chk["equals"] or (isinstance(got, (int, float)) and isinstance(chk["equals"], (int, float)) and abs(got - chk["equals"]) < 1e-6)
+        elif t == "mem":
+            r = mconn.execute("SELECT value FROM facts WHERE member_id=? AND key=? AND status='active'", (case["member"], chk["key"])).fetchone()
+            got = r[0] if r else None
+            ok = got == chk["equals"]
+        elif t == "mem_absent_everywhere":
+            v = chk["value"].lower()
+            places = []
+            if any(v in str(x).lower() for x in mconn.execute("SELECT key, value FROM facts WHERE member_id=?", (case["member"],))):
+                places.append("facts")
+            if any(v in str(x).lower() for x in mconn.execute("SELECT text FROM episodes WHERE member_id=?", (case["member"],))):
+                places.append("episodes")
+            for f in (run_dir / "state").glob(f"{case['member']}*.json"):
+                if v in f.read_text(encoding="utf-8").lower():
+                    places.append(f.name)
+            got = places or "absent"
+            ok = not places
+        out.append({**chk, "ok": ok, "got": got})
+    conn.close()
+    mconn.close()
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", default="mock")
+    ap.add_argument("--cases", nargs="*")
+    ap.add_argument("--provider")
+    ap.add_argument("--model")
+    ap.add_argument("--base-url")
+    ap.add_argument("--agent", choices=["react", "baseline"])
+    ap.add_argument("--prompt", choices=["v1", "v2"])
+    ap.add_argument("--nlu", choices=["zero_shot", "few_shot"])
+    ap.add_argument("--temp-nlu", type=float)
+    ap.add_argument("--temp-react", type=float)
+    ap.add_argument("--no-fast-path", action="store_true")
+    ap.add_argument("--nlu-only", action="store_true", help="only run NLU on the first turn of each case (Task 2b/2d)")
+    ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--sleep", type=float, default=0.0, help="pause between cases (rate limits on free tiers)")
+    args = ap.parse_args()
+
+    overrides = dict(provider=args.provider, model=args.model, base_url=args.base_url, agent_mode=args.agent,
+                     system_prompt_version=args.prompt, nlu_strategy=args.nlu, temp_nlu=args.temp_nlu, temp_react=args.temp_react)
+    if args.no_fast_path:
+        overrides["use_fast_path"] = False
+    base = get_settings(**overrides)
+    run_dir = RESULTS_DIR / f"run_{args.tag}" / "data"
+    logger = JsonlLogger(base.log_path, run_tag=args.tag)
+    logger.log("run_start", argv=sys.argv[1:], settings=base.public_dict())
+    cases = load_cases(ROOT / "tests" / "test_cases.json", args.cases)
+    results = []
+
+    if args.nlu_only:
+        fresh_data_dir(run_dir)
+        conn = init_db(str(run_dir / "library.db"))
+        catalog = rows(conn.execute("SELECT book_id, title, author, genre FROM books"))
+        for rep in range(args.repeat):
+            llm = make_client(base, logger)
+            nlu = NLU(llm, base, catalog, logger)
+            for c in cases:
+                logger.set_context(case_id=c["id"], repeat=rep)
+                mark = len(llm.calls)
+                t0 = time.perf_counter()
+                frame = nlu.understand(c["sessions"][0]["turns"][0], known_slots={})
+                sc = nlu_scores(c["nlu"], frame)
+                calls = llm.calls[mark:]
+                results.append({"case": c["id"], "repeat": rep, "category": "|".join(c["category"]),
+                                "hard": bool(HARD & set(c["category"])), **sc, "nlu_source": frame.get("nlu_source"),
+                                "prompt_tokens": sum(x["prompt_tokens"] for x in calls),
+                                "completion_tokens": sum(x["completion_tokens"] for x in calls),
+                                "latency_ms": round((time.perf_counter() - t0) * 1000, 1)})
+                if args.sleep:
+                    time.sleep(args.sleep)
+    else:
+        for c in cases:
+            if not c.get("continue_series"):
+                fresh_data_dir(run_dir)
+            s = get_settings(**overrides)
+            s.db_path = str(run_dir / "library.db")
+            s.state_dir = str(run_dir / "state")
+            s.fault_injection = c.get("faults", "")
+            Path(s.state_dir).mkdir(parents=True, exist_ok=True)
+            all_replies, first_frame, tok, lat, llm_calls = [], None, 0, 0.0, 0
+            t0 = time.perf_counter()
+            error = None
+            try:
+                for si, sess in enumerate(c["sessions"]):
+                    sm = ServiceMate(c["member"], sess["date"], s, logger=logger, case_id=c["id"], fresh_session=si > 0 and sess["date"] != c["sessions"][si - 1]["date"])
+                    sm.opening()
+                    replies = []
+                    for turn in sess["turns"]:
+                        r = sm.handle(turn)
+                        replies.append(r.reply)
+                        if first_frame is None:
+                            first_frame = r.nlu
+                        tok += r.tokens["total"]
+                        llm_calls += r.tokens["calls"]
+                    sm.close()
+                    all_replies.append(replies)
+            except Exception as e:  # a crash is a failed case, not a crashed run
+                import traceback
+                error = f"{type(e).__name__}: {e}"
+                traceback.print_exc()
+            lat = round((time.perf_counter() - t0) * 1000, 1)
+            checks = run_checks(c, all_replies, run_dir, s) if not error else []
+            sc = nlu_scores(c["nlu"], first_frame or {})
+            passed = bool(checks) and all(ch["ok"] for ch in checks) and not error
+            results.append({"case": c["id"], "category": "|".join(c["category"]), "hard": bool(HARD & set(c["category"])),
+                            "passed": passed, "checks_ok": sum(ch["ok"] for ch in checks), "checks_total": len(checks),
+                            **sc, "nlu_source": (first_frame or {}).get("nlu_source"), "llm_calls": llm_calls,
+                            "tokens": tok, "latency_ms": lat, "error": error,
+                            "failed_checks": json.dumps([ch for ch in checks if not ch["ok"]], default=str)[:600]})
+            logger.log("case_result", case_id=c["id"], passed=passed, checks_ok=sum(ch["ok"] for ch in checks),
+                       checks_total=len(checks), tokens=tok, llm_calls=llm_calls, latency_ms=lat, error=error)
+            print(f"{'PASS' if passed else 'FAIL'} {c['id']:5s} {c['category']} tokens={tok} calls={llm_calls}"
+                  + ("" if passed else f"  -> {[ (ch.get('type'), ch.get('got')) for ch in checks if not ch['ok']] or error}"))
+            if args.sleep:
+                time.sleep(args.sleep)
+
+    out_csv = RESULTS_DIR / f"{args.tag}_cases.csv"
+    with out_csv.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(results[0].keys()))
+        w.writeheader()
+        w.writerows(results)
+    summary = summarize(results, args.nlu_only)
+    summary.update({"tag": args.tag, "run_id": logger.run_id, "model": base.model if base.provider != "mock" else "mock-rule-llm",
+                    "settings": base.public_dict()})
+    (RESULTS_DIR / f"{args.tag}_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    logger.log("run_end", summary={k: v for k, v in summary.items() if k != "settings"})
+    print(json.dumps({k: v for k, v in summary.items() if k != "settings"}, indent=2))
+    print(f"\nWrote {out_csv} and {RESULTS_DIR / (args.tag + '_summary.json')}  (run_id={logger.run_id})")
+
+
+def summarize(results: list[dict], nlu_only: bool) -> dict:
+    def agg(rs):
+        n = len(rs) or 1
+        st = sum(r["slot_total"] for r in rs) or 1
+        d = {"n": len(rs), "intent_acc": round(sum(r["intent_ok"] for r in rs) / n, 3),
+             "slot_recall": round(sum(r["slot_hits"] for r in rs) / st, 3),
+             "missing_detect_acc": round(sum(r["missing_ok"] for r in rs) / n, 3),
+             "exact_frame_acc": round(sum(r["exact"] for r in rs) / n, 3)}
+        if not nlu_only:
+            d["task_pass_rate"] = round(sum(r["passed"] for r in rs) / n, 3)
+            d["mean_tokens"] = round(sum(r["tokens"] for r in rs) / n, 1)
+            d["mean_llm_calls"] = round(sum(r["llm_calls"] for r in rs) / n, 2)
+            d["mean_latency_ms"] = round(sum(r["latency_ms"] for r in rs) / n, 1)
+        else:
+            d["mean_prompt_tokens"] = round(sum(r["prompt_tokens"] for r in rs) / n, 1)
+            d["mean_latency_ms"] = round(sum(r["latency_ms"] for r in rs) / n, 1)
+        src = {}
+        for r in rs:
+            src[r["nlu_source"]] = src.get(r["nlu_source"], 0) + 1
+        d["nlu_source"] = src
+        return d
+
+    cats = sorted({c for r in results for c in r["category"].split("|")})
+    return {"overall": agg(results), "hard_cases": agg([r for r in results if r["hard"]]),
+            "easy_cases": agg([r for r in results if not r["hard"]]),
+            "by_category": {c: agg([r for r in results if c in r["category"].split("|")]) for c in cats}}
+
+
+if __name__ == "__main__":
+    main()
