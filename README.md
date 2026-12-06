@@ -25,7 +25,7 @@ and answers every rule question with the **rule version valid on the session dat
 ## 2. Quick start (local – Windows / macOS / Linux)
 
 ```bash
-git clone <repo-url> ConversationalAI_Assignment-1_RL && cd ConversationalAI_Assignment-1_RL
+git clone https://github.com/ShubhamPatra2026/ConversationalAI_Assignment-1_RL.git && cd ConversationalAI_Assignment-1_RL
 python -m venv .venv
 # Windows: .venv\Scripts\activate        macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt

@@ -270,6 +270,8 @@ with tab_log:
             st.markdown("**LLM usage by model (whole log)**")
             st.dataframe(g, use_container_width=True, hide_index=True)
             st.caption("Prices per 1M tokens used for cost: " + ", ".join(f"{k}: ${a}/${b}" for k, (a, b) in PRICES_PER_M.items()))
-        ev = st.multiselect("Show events", sorted(df.event.unique()), default=["turn_start", "tool_call", "llm_call", "guard", "memory_op"])
+        options = sorted(df.event.unique())
+        wanted = ["turn_start", "tool_call", "llm_call", "guard", "memory_op"]
+        ev = st.multiselect("Show events", options, default=[e for e in wanted if e in options] or options[:5])
         view = df[df.event.isin(ev)].tail(200).dropna(axis=1, how="all").astype(str)
         st.dataframe(view, use_container_width=True, hide_index=True)

@@ -22,7 +22,7 @@ conda activate servicemate
 ## 3. Get the code
 ```bash
 # Option A – the VDI can reach GitHub
-git clone https://github.com/<your-org>/ConversationalAI_Assignment-1_RL.git
+git clone https://github.com/ShubhamPatra2026/ConversationalAI_Assignment-1_RL.git
 cd ConversationalAI_Assignment-1_RL
 
 # Option B – GitHub is blocked: upload the ZIP to the VDI, then
