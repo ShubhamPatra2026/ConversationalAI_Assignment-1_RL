@@ -30,5 +30,5 @@ python eval/compare_ltm.py                                                      
 python eval/compare_budget.py                                                     # Task 4e
 python scripts/lifecycle_demo.py                                                  # Task 1d
 python scripts/restart_demo.py                                                    # Task 3d
-python eval/report_from_log.py --cost --before nofast --after final_react         # Tasks 5c, 7
+python eval/report_from_log.py --cost --before nofast --after final_react --checks changing_rules --evals  # Tasks 2b, 4, 5c, 6, 7
 echo "All done. Results in results/, log in logs/servicemate_log.jsonl"

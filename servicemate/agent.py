@@ -608,5 +608,17 @@ class ServiceMate:
         return self._run_intent(it, "(resume)", life)
 
     def close(self):
+        """End the session: save state and CLOSE the database connections.
+        (On Windows an open SQLite file cannot be deleted, so the next test case,
+        a reset or a re-run would fail if connections were left open.)"""
+        if getattr(self, "_closed", False):
+            return
         self.logger.log("session_end", turns=self.st.turn)
         self._save()
+        for c in (self.conn, getattr(self.ltm, "conn", None)):
+            try:
+                if c is not None:
+                    c.close()
+            except Exception:
+                pass
+        self._closed = True

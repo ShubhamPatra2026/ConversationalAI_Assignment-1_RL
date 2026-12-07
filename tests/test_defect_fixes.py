@@ -141,3 +141,27 @@ def test_guard_replaces_bad_reply_and_ablation_shows_effect(make_sm, settings):
     assert "₹999" in off
     results = [r["result"] for r in log_records(settings) if r["event"] == "guard"]
     assert "replaced" in results and "disabled_would_replace" in results
+
+
+# ---------------------------------------------------------------- Windows: close() must release the DB files
+def test_close_releases_database_files(make_sm, datadir):
+    """On Windows an open SQLite file cannot be deleted, so every script that resets its
+    data folder between cases (run_tests.py, compare_*.py, the app's reset button) relies on this."""
+    import os
+    sm = make_sm("M1001", "2026-12-14")
+    say(sm, "How much do I owe?", "I like mystery", "yes")
+    sm.close()
+    sm.close()                                                  # idempotent
+    if os.path.isdir("/proc/self/fd"):                          # Linux: nothing under the data folder is still open
+        held = []
+        for fd in os.listdir("/proc/self/fd"):
+            try:
+                t = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                continue
+            if t.startswith(str(datadir.resolve())) and (".db" in t):
+                held.append(t)
+        assert not held, held
+    for p in list(datadir.glob("*.db")) + list(datadir.glob("*.db-*")):   # Windows: this raises WinError 32 if still open
+        p.unlink()
+    assert not list(datadir.glob("*.db"))

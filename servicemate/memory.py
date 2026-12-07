@@ -102,6 +102,9 @@ class LongTermMemory:
         if self.logger:
             self.logger.log("memory_op", **kw)
 
+    def close(self):
+        self.conn.close()
+
     # ------------------------------------------------------------- facts
     def get_fact(self, member_id: str, key: str) -> dict | None:
         r = self.conn.execute("SELECT * FROM facts WHERE member_id=? AND key=? AND status='active'", (member_id, key)).fetchone()

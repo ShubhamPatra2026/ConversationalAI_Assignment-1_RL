@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("SM_DATA_DIR", ROOT / "data"))
 LOG_DIR = Path(os.getenv("SM_LOG_DIR", ROOT / "logs"))
 PROMPT_DIR = ROOT / "servicemate" / "prompts"
-RESULTS_DIR = ROOT / "results"
+RESULTS_DIR = Path(os.getenv("SM_RESULTS_DIR", ROOT / "results"))
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 LOG_DIR.mkdir(parents=True, exist_ok=True)

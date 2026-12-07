@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from servicemate.agent import ServiceMate  # noqa: E402
 from servicemate.config import RESULTS_DIR, get_settings  # noqa: E402
+from servicemate.fsutil import reset_dir  # noqa: E402
+from servicemate.console import utf8_console  # noqa: E402
+
+utf8_console()                 # ₹ must print on Windows consoles and pipes too
 
 REQUESTS = [
     ("M1001", "2026-12-15", ["What is the cancellation fee?"]),                       # workflow (1 tool)
@@ -25,8 +29,7 @@ REQUESTS = [
 
 def main():
     d = RESULTS_DIR / "lifecycle_demo_data"
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
+    reset_dir(d)                       # Windows-safe folder reset
     shutil.copy(ROOT / "data" / "rules.json", d / "rules.json")
     out = []
     for member, date, turns in REQUESTS:

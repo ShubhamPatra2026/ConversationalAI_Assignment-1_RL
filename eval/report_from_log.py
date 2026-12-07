@@ -18,6 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from servicemate.config import PRICES_PER_M, RESULTS_DIR, get_settings  # noqa: E402
+from servicemate.console import utf8_console  # noqa: E402
+
+utf8_console()                 # ₹ must print on Windows consoles and pipes too
 
 
 def load(path):
@@ -67,10 +70,69 @@ def summarize_tag(recs):
         "refusals_out_of_scope": sum(1 for r in recs if r["event"] == "refusal"),
         "budget_cuts": sum(len(r.get("cut", [])) for r in recs if r["event"] == "budget"),
     }
+    # case-level numbers come from the LATEST run of this tag (a tag can be re-run)
+    latest = _latest_run(recs, ("case_result", "nlu_case"))
+    cases = [r for r in cases if r["run_id"] == latest]
     if cases:
+        out["latest_run_id"] = latest
         out["cases"] = len(cases)
         out["case_pass_rate"] = round(sum(c["passed"] for c in cases) / len(cases), 3)
         out["failed_cases"] = [c["case_id"] for c in cases if not c["passed"]]
+    # NLU metrics (Task 2b) recomputed from the log - OI-01
+    rows = [r for r in recs if r["event"] in ("case_result", "nlu_case") and r["run_id"] == latest and "intent_ok" in r]
+    if rows:
+        out["latest_run_id"] = latest
+        out["nlu"] = {"overall": nlu_metrics(rows),
+                      "hard_cases": nlu_metrics([r for r in rows if r.get("hard")]),
+                      "easy_cases": nlu_metrics([r for r in rows if not r.get("hard")])}
+    return out
+
+
+def _latest_run(recs, events) -> str | None:
+    last = None
+    for r in recs:
+        if r["event"] in events:
+            last = r["run_id"]
+    return last
+
+
+def nlu_metrics(rows: list[dict]) -> dict:
+    """Same definitions as eval/run_tests.py summarize(), computed from log lines."""
+    n = len(rows) or 1
+    st = sum(r["slot_total"] for r in rows) or 1
+    return {"n": len(rows),
+            "intent_acc": round(sum(bool(r["intent_ok"]) for r in rows) / n, 3),
+            "slot_recall": round(sum(r["slot_hits"] for r in rows) / st, 3),
+            "missing_detect_acc": round(sum(bool(r["missing_ok"]) for r in rows) / n, 3),
+            "exact_frame_acc": round(sum(bool(r["exact"]) for r in rows) / n, 3)}
+
+
+def expected_vs_actual(recs, category: str | None) -> list[dict]:
+    """Every check (passing and failing) of the latest run, from case_result events - OI-03."""
+    latest = _latest_run(recs, ("case_result",))
+    out = []
+    for r in recs:
+        if r["event"] != "case_result" or r["run_id"] != latest:
+            continue
+        if category and category not in (r.get("category") or "").split("|"):
+            continue
+        for ch in r.get("checks") or []:
+            out.append({"case": r["case_id"], "category": r.get("category"), "check": ch["n"], "type": ch["type"],
+                        "target": ch["target"], "expected": ch["expected"], "actual": ch["actual"], "ok": ch["ok"],
+                        "run_id": r["run_id"]})
+    return out
+
+
+def evaluations(recs) -> dict:
+    """Results of eval/compare_ltm.py, compare_stm.py, compare_budget.py - OI-02.
+    For each kind, the latest run_id is used."""
+    out = {}
+    for kind in ("ltm_eval_summary", "ltm_eval", "stm_eval", "budget_eval"):
+        latest = _latest_run(recs, (kind,))
+        rows = [{k: v for k, v in r.items() if k not in ("ts", "seq", "event", "run_tag")}
+                for r in recs if r["event"] == kind and r["run_id"] == latest]
+        if rows:
+            out[kind] = rows
     return out
 
 
@@ -96,6 +158,10 @@ def main():
     ap.add_argument("--conversations-per-day", type=int, default=400)
     ap.add_argument("--turns-per-conversation", type=int, default=6)
     ap.add_argument("--price-model", default="llama-3.1-8b-instant")
+    ap.add_argument("--checks", nargs="?", const="", default=None, metavar="CATEGORY",
+                    help="print expected vs actual for every check of the latest run of each tag "
+                         "(optionally only one category, e.g. changing_rules)")
+    ap.add_argument("--evals", action="store_true", help="print the memory / budget comparison results (Task 4)")
     a = ap.parse_args()
     recs = list(load(a.log))
     by_tag = defaultdict(list)
@@ -108,6 +174,35 @@ def main():
         for k, v in s.items():
             if k not in ("run_ids", "models"):
                 print(f"  {k}: {v}")
+    if a.checks is not None:
+        import csv as _csv
+        for t in report:
+            rows = expected_vs_actual(by_tag[t], a.checks or None)
+            report[t]["expected_vs_actual"] = rows
+            print(f"\n=== Expected vs actual - run_tag={t}" + (f", category={a.checks}" if a.checks else ""))
+            for r in rows:
+                print(f"  {'OK  ' if r['ok'] else 'FAIL'} {r['case']:5s} #{r['check']} {r['type']:<9} "
+                      f"expected: {str(r['expected'])[:60]:<60}  actual: {str(r['actual'])[:40]}")
+            if rows:
+                fp = RESULTS_DIR / f"expected_vs_actual_{t}{'_' + a.checks if a.checks else ''}.csv"
+                with fp.open("w", newline="", encoding="utf-8") as f:
+                    w = _csv.DictWriter(f, fieldnames=list(rows[0]))
+                    w.writeheader()
+                    w.writerows(rows)
+                print(f"  -> {fp}")
+    ev = evaluations(recs)
+    if ev:
+        report["_evaluations"] = ev
+    if a.evals:
+        print("\n=== Memory / budget comparisons (from the log)")
+        for r in ev.get("ltm_eval_summary", []):
+            print(f"  LTM ranking={r['ranking']:<8} hit@1={r['hit@1']} hit@3={r['hit@3']} MRR={r['MRR']}  (run_id={r['run_id']})")
+        for r in ev.get("stm_eval", []):
+            print(f"  STM {r['strategy']:<15} k={r['k']:<3} final_tokens={r['final_stm_tokens']:<5} "
+                  f"sum_tokens={r['sum_stm_tokens_all_turns']:<6} kept={r['probes_kept']}  (run_id={r['run_id']})")
+        for r in ev.get("budget_eval", []):
+            print(f"  BUDGET {r['strategy']:<8} {r['budget']:>5}: prompt={r['prompt_tokens']:<5} fits={r['fits']} "
+                  f"fee_rule={r['keeps_cancel_fee_rule']} memory={r['keeps_top_memory']} hist_lines={r['history_turn_lines_kept']} cuts={r['n_cut']}")
     if a.cost:
         tb, ta = a.before or tags[0], a.after or tags[-1]
         cb = monthly_cost(report[tb], a.conversations_per_day, a.turns_per_conversation, a.price_model)

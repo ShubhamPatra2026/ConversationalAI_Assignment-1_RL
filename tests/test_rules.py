@@ -36,9 +36,9 @@ def test_upcoming_changes(datadir):
 
 def test_invalid_rule_file_rejected(datadir):
     p = datadir / "rules.json"
-    data = json.loads(p.read_text())
+    data = json.loads(p.read_text(encoding="utf-8"))
     data["rules"][0]["versions"].append({"version": "vX", "valid_from": "2026-12-01", "value": 9})
-    p.write_text(json.dumps(data))
+    p.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(RuleError):
         RuleBook(p)
 

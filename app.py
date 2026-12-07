@@ -111,11 +111,15 @@ with st.sidebar:
     with st.expander("⚠ Reset demo data"):
         st.caption("Deletes the library DB, memory store and saved states (rules.json is kept). The log file is NOT deleted.")
         if st.button("Reset database + memory"):
-            for f in ["library.db", "library.db-wal", "library.db-shm", "memory.db"]:
+            if ss.sm:
+                ss.sm.close()                 # release the database files first (Windows cannot delete open files)
+                ss.sm = None
+            for f in ["library.db", "library.db-wal", "library.db-shm", "memory.db", "memory.db-journal"]:
                 p = DATA_DIR / f
                 if p.exists():
                     p.unlink()
             shutil.rmtree(DATA_DIR / "state", ignore_errors=True)
+            (DATA_DIR / "state").mkdir(parents=True, exist_ok=True)
             ss.sm, ss.chat, ss.last_turn = None, [], None
             st.success("Reset done - start a new session.")
 

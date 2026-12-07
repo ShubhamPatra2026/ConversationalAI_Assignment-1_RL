@@ -14,8 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from servicemate.config import RESULTS_DIR  # noqa: E402
+from servicemate.config import RESULTS_DIR, get_settings  # noqa: E402
+from servicemate.fsutil import reset_dir  # noqa: E402
+from servicemate.logger import JsonlLogger  # noqa: E402
 from servicemate.memory import LongTermMemory  # noqa: E402
+from servicemate.console import utf8_console  # noqa: E402
+
+utf8_console()                 # ₹ must print on Windows consoles and pipes too
 
 M = "M9001"
 SETUP_FACTS = [("favourite_genre", "Mystery", "2026-09-01"), ("favourite_author", "Anita Desai", "2026-09-01"),
@@ -45,9 +50,11 @@ QUERIES = [
 
 def main():
     d = RESULTS_DIR / "ltm_data"
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    ltm = LongTermMemory(str(d / "memory.db"))
+    reset_dir(d)                       # Windows-safe folder reset
+    # every memory operation and every result below goes to the main log (OI-02)
+    logger = JsonlLogger(get_settings().log_path, run_tag="ltm_compare")
+    logger.log("run_start", script="eval/compare_ltm.py", queries=len(QUERIES))
+    ltm = LongTermMemory(str(d / "memory.db"), logger)
     for k, v, dt in SETUP_FACTS:
         ltm.remember(M, k, v, dt, "setup")
     for dt, text, tags, imp in SETUP_EPISODES:
@@ -56,13 +63,18 @@ def main():
     detail = []
     for ranking in ("hybrid", "recency"):
         h1 = h3 = mrr = 0.0
-        for q, intent, sd, target in QUERIES:
+        for qn, (q, intent, sd, target) in enumerate(QUERIES, 1):
             items = ltm.retrieve(M, q, intent, sd, k=10, ranking=ranking)
             pos = next((i for i, it in enumerate(items, 1) if target.lower() in it["text"].lower()), None)
             h1 += pos == 1
             h3 += bool(pos and pos <= 3)
             mrr += 1 / pos if pos else 0
             detail.append({"ranking": ranking, "query": q, "target": target, "rank": pos, "top3": [i["text"] for i in items[:3]]})
+            # which memory item was the right one: its kind (fact key / episode tags), not its text
+            tgt = next((it for it in ltm.retrieve(M, q, intent, sd, k=100) if target.lower() in it["text"].lower()), {})
+            logger.log("ltm_eval", ranking=ranking, query_no=qn, intent=intent, query_date=sd,
+                       target_kind=f"{tgt.get('type')}:{tgt.get('key')}", rank=pos,
+                       hit1=pos == 1, hit3=bool(pos and pos <= 3), rr=round(1 / pos, 3) if pos else 0.0)
         n = len(QUERIES)
         res[ranking] = {"hit@1": round(h1 / n, 3), "hit@3": round(h3 / n, 3), "MRR": round(mrr / n, 3)}
     # update + forget demonstrations
@@ -72,8 +84,14 @@ def main():
     rep = ltm.forget(M, "favourite_genre")
     left = json.dumps(ltm.all_for(M))
     out = {"retrieval": res, "update_history_preferred_branch": hist, "superseded_value_never_retrieved": upd_ok,
-           "forget_report": rep, "forgotten_value_still_present": "Mystery" in left, "per_query": detail}
-    (RESULTS_DIR / "ltm_comparison.json").write_text(json.dumps(out, indent=2))
+           "forget_report": rep, "forgotten_value_still_present": "Mystery" in left, "per_query": detail,
+           "run_id": logger.run_id}
+    for ranking, m in res.items():
+        logger.log("ltm_eval_summary", ranking=ranking, n_queries=len(QUERIES), **m,
+                   superseded_value_never_retrieved=upd_ok, forgotten_value_still_present=out["forgotten_value_still_present"],
+                   forget_file_residue=rep.get("file_residue"))
+    ltm.close()                                            # release memory.db (Windows)
+    (RESULTS_DIR / "ltm_comparison.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(json.dumps({k: v for k, v in out.items() if k != "per_query"}, indent=2))
     print("Saved results/ltm_comparison.json")
 

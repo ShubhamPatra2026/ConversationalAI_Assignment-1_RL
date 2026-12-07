@@ -23,9 +23,9 @@ def test_consent_update_and_forget_across_restarts(make_sm, settings):
     sm = make_sm("M1002", "2026-12-20")
     say(sm, "forget my preferred branch")
     assert sm.ltm.history("M1002", "preferred_branch") == []
-    state = Path(settings.state_dir, "M1002.json").read_text()
+    state = Path(settings.state_dir, "M1002.json").read_text(encoding="utf-8")
     assert "prefer North" not in state
-    log = Path(settings.log_path).read_text()
+    log = Path(settings.log_path).read_text(encoding="utf-8")
     assert "prefer North" not in log and "M1002" not in log               # privacy: values + ids not in log
     recall = say(sm, "What do you remember about me?")[0]
     assert "preferred pickup branch" not in recall

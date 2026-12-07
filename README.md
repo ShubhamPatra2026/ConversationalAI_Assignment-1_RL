@@ -168,12 +168,19 @@ Every turn whose model call failed carries a warning, the NLU source is logged a
 ## 5. Tests and experiments
 
 ```bash
-python -m pytest -q tests                         # unit tests (30, incl. regression tests for the 8 fixed defects)
+python -m pytest -q tests                         # unit tests (34, incl. regression tests for the fixed defects and OI-01..03)
 python eval/run_tests.py --tag my_run             # 52 end-to-end cases → results/my_run_summary.json
 ./scripts/run_all_experiments.sh                  # all report experiments, one log
 python eval/report_from_log.py --cost --before nofast --after final_react
+python eval/report_from_log.py --tags final_react --checks changing_rules   # expected vs actual, every check (Task 6)
+python eval/report_from_log.py --evals            # memory / budget comparisons, from the log (Task 4)
 ```
 Free API tiers have per-minute token limits: use `--sleep 2` and/or `--cases MS1 MS2 …`.
+**Every report number comes from the log:** NLU metrics (overall / hard / easy) are recomputed from
+`case_result` and `nlu_case` events, expected-vs-actual of every check is in `case_result`, and the
+memory / budget comparisons write `ltm_eval`, `stm_eval` and `budget_eval` events
+(`tests/test_open_issues.py` checks that the log-derived numbers equal the scripts' own output).
+
 `tests/test_defect_fixes.py` holds one regression test per defect fixed after the gap
 review (forget residue, log leak, budget accounting, false duplicate, silent model
 failure, missing failure cases, guard ablation). Open items that are not code fixes

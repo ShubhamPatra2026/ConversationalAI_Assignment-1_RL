@@ -16,7 +16,7 @@ Each log line carries `run_id`, `run_tag`, `seq`, `case_id`, `session_date`.
 | 1c | Pattern per request (≥1 without agent) | README §4 table | – |
 | 1d | Lifecycle with real output + tokens per step | `python scripts/lifecycle_demo.py` | `results/lifecycle_demo.json`, console |
 | 2a | System prompt v1 → v2 with numbers | `run_tests.py --tag prompt_v1 --prompt v1` vs `final_react` | `results/*_summary.json`, guard counts in `report_from_log.py` |
-| 2b | Structured output; zero-shot vs few-shot; harder cases separately | `run_tests.py --nlu-only --nlu zero_shot / few_shot` | `hard_cases` vs `easy_cases` blocks in summary |
+| 2b | Structured output; zero-shot vs few-shot; harder cases separately | `run_tests.py --nlu-only --nlu zero_shot / few_shot` | `report_from_log.py --tags nlu_zero nlu_few` → `nlu.hard_cases` / `nlu.easy_cases` (from `nlu_case` log events) |
 | 2c | Checks + recovery and how well it works | `nlu_source` distribution (llm / llm_repaired / llm_reprompt / rule_fallback), `guard` events | `report_from_log.py` |
 | 2d | Generation settings | `--nlu-only --temp-nlu 0.0 / 0.7 --repeat 3` (consistency across repeats) | `nlu_t00`, `nlu_t07` CSVs |
 | 3a | Tools, validation, ownership, confirmation, no duplicates | `tests/test_tools.py`, cases BR5, MS6, DEC1 | pytest output |
@@ -24,14 +24,14 @@ Each log line carries `run_id`, `run_tag`, `seq`, `case_id`, `session_date`.
 | 3c | Baseline vs ReAct on multi-step cases | `--tag baseline --agent baseline` vs `final_react`; MS3 (baseline renews the wrong loan) and FL1 | `by_category.multi_step` |
 | 3d | Failures + restart | FL1–FL8 (tool outage, model endpoint down, two members competing for the last copy), `python scripts/restart_demo.py` | console |
 | 4a | State outside the LLM, changes across turns | Streamlit "Memory & state" tab; `data/state/<member>.json`; `history_log` | screenshots |
-| 4b | Two STM strategies | `python eval/compare_stm.py` | `results/stm_summary.json`, `stm_per_turn.csv` |
-| 4c | LTM design + alternative; update + forget across dated sessions | `python eval/compare_ltm.py`; cases RC1–RC4 | `results/ltm_comparison.json` |
+| 4b | Two STM strategies | `python eval/compare_stm.py` | `stm_eval` log events → `report_from_log.py --evals` (also `results/stm_summary.json`) |
+| 4c | LTM design + alternative; update + forget across dated sessions | `python eval/compare_ltm.py`; cases RC1–RC4 | `ltm_eval` / `ltm_eval_summary` log events → `report_from_log.py --evals` |
 | 4d | Privacy rules | README §6; test `test_consent_update_and_forget_across_restarts` | pytest |
-| 4e | Budget split and cut strategy vs alternative | `python eval/compare_budget.py`; `budget` log events | `results/budget_comparison.json` |
+| 4e | Budget split and cut strategy vs alternative | `python eval/compare_budget.py`; `budget` log events | `budget_eval` log events → `report_from_log.py --evals` |
 | 5a | Two LLMs | `--tag model_b --model <id>` vs `final_react` | summaries + `report_from_log.py` |
 | 5b | Optimisation | fast path + template replies: `--no-fast-path` (`nofast`) vs `final_react` | tokens/turn, latency, pass rate |
 | 5c | Monthly cost before/after | `report_from_log.py --cost --before nofast --after final_react --conversations-per-day N` | `results/log_report.json` |
-| 6 | Changing rules: code-level, edge cases, expected vs actual; own improvement | cases CR1–CR8, BR3, BR6, MS2, RC4; `tests/test_rules.py`; guard effect = `final_react` vs `--no-guard` run (`guard` events: replaced vs disabled_would_replace) | summary `by_category.changing_rules`; `report_from_log.py --tags final_react noguard` |
+| 6 | Changing rules: code-level, edge cases, expected vs actual; own improvement | cases CR1–CR8, BR3, BR6, MS2, RC4; `tests/test_rules.py`; guard effect = `final_react` vs `--no-guard` run (`guard` events: replaced vs disabled_would_replace) | expected vs actual: `report_from_log.py --tags final_react --checks changing_rules` (also CSV in results/); guard: `report_from_log.py --tags final_react noguard` |
 | 7a | Response quality | Sample replies from `final_react` (`turn_end` events) scored with the rubric below | your table |
 | 7b | Failure analysis | failed cases in summary + log lines (`grep case_id`) | – |
 | 7c | Evidence appendix | Streamlit screenshots: confirmation (MS1), failure recovery (FL1/FL2), memory after restart (RC2/restart_demo) | screenshots |

@@ -10,6 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from servicemate.agent import ServiceMate  # noqa: E402
+from servicemate.console import utf8_console  # noqa: E402
+
+utf8_console()                 # ₹ must print on Windows consoles and pipes too
 
 
 def main():
