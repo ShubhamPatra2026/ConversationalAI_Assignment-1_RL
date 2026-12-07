@@ -208,8 +208,3 @@ Synthetic single-library data; payments are simulated; the rule-based mock is
 English/Hinglish keyword based; the token count without `tiktoken` is a
 heuristic (provider-reported usage is logged for real models); the summary
 buffer with the mock uses an extractive summariser.
-
-## 8. AI assistance
-Parts of this code base were drafted with an AI assistant (Claude, Anthropic)
-and then reviewed, run and modified by the team. Each member must be able to
-explain and reproduce the parts they own.
