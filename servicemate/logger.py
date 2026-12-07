@@ -28,11 +28,18 @@ class JsonlLogger:
         self.run_tag = run_tag
         self.seq = 0
         self.context: dict = {}   # session_id, member hash, session_date, case_id …
+        # callable returning extra sensitive terms (the member's stored / pending memory
+        # values). Every string in every event is redacted against them (Task 4d).
+        self.redact_terms = None
 
     def set_context(self, **kw):
         self.context.update({k: v for k, v in kw.items()})
 
     def log(self, event: str, **payload) -> dict:
+        try:
+            terms = [t for t in (self.redact_terms() if callable(self.redact_terms) else []) if t]
+        except Exception:
+            terms = []
         with _LOCK:
             self.seq += 1
             rec = {
@@ -41,8 +48,8 @@ class JsonlLogger:
                 "run_tag": self.run_tag,
                 "seq": self.seq,
                 "event": event,
-                **redact_obj(self.context),
-                **redact_obj(payload),
+                **redact_obj(self.context, terms),
+                **redact_obj(payload, terms),
             }
             with self.path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")

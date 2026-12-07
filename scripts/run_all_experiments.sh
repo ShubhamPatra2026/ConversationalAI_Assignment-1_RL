@@ -21,6 +21,7 @@ python eval/run_tests.py --tag nlu_few --nlu few_shot --nlu-only --sleep "$SLEEP
 python eval/run_tests.py --tag nlu_t00 --nlu-only --temp-nlu 0.0 --repeat 3 --sleep "$SLEEP"  # Task 2d
 python eval/run_tests.py --tag nlu_t07 --nlu-only --temp-nlu 0.7 --repeat 3 --sleep "$SLEEP"
 python eval/run_tests.py --tag nofast --no-fast-path --sleep "$SLEEP"             # Task 5b (before optimisation)
+python eval/run_tests.py --tag noguard --no-guard --sleep "$SLEEP"               # Task 6 (own improvement: effect = final_react vs noguard)
 if [ -n "$MODEL_B" ]; then
   python eval/run_tests.py --tag model_b --model "$MODEL_B" --sleep "$SLEEP"     # Task 5a
 fi

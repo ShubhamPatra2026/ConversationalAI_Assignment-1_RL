@@ -22,7 +22,7 @@ Each log line carries `run_id`, `run_tag`, `seq`, `case_id`, `session_date`.
 | 3a | Tools, validation, ownership, confirmation, no duplicates | `tests/test_tools.py`, cases BR5, MS6, DEC1 | pytest output |
 | 3b | ReAct loop that adapts | cases FL1 (availability down → adapts), BR5; `react_step` + `agent_outcome.stop_reason` | log |
 | 3c | Baseline vs ReAct on multi-step cases | `--tag baseline --agent baseline` vs `final_react`; MS3 (baseline renews the wrong loan) and FL1 | `by_category.multi_step` |
-| 3d | Failures + restart | FL1–FL5, `python scripts/restart_demo.py` | console |
+| 3d | Failures + restart | FL1–FL8 (tool outage, model endpoint down, two members competing for the last copy), `python scripts/restart_demo.py` | console |
 | 4a | State outside the LLM, changes across turns | Streamlit "Memory & state" tab; `data/state/<member>.json`; `history_log` | screenshots |
 | 4b | Two STM strategies | `python eval/compare_stm.py` | `results/stm_summary.json`, `stm_per_turn.csv` |
 | 4c | LTM design + alternative; update + forget across dated sessions | `python eval/compare_ltm.py`; cases RC1–RC4 | `results/ltm_comparison.json` |
@@ -31,7 +31,7 @@ Each log line carries `run_id`, `run_tag`, `seq`, `case_id`, `session_date`.
 | 5a | Two LLMs | `--tag model_b --model <id>` vs `final_react` | summaries + `report_from_log.py` |
 | 5b | Optimisation | fast path + template replies: `--no-fast-path` (`nofast`) vs `final_react` | tokens/turn, latency, pass rate |
 | 5c | Monthly cost before/after | `report_from_log.py --cost --before nofast --after final_react --conversations-per-day N` | `results/log_report.json` |
-| 6 | Changing rules: code-level, edge cases, expected vs actual; own improvement | cases CR1–CR8, BR3, BR6, MS2, RC4; `tests/test_rules.py`; guard events | summary `by_category.changing_rules` |
+| 6 | Changing rules: code-level, edge cases, expected vs actual; own improvement | cases CR1–CR8, BR3, BR6, MS2, RC4; `tests/test_rules.py`; guard effect = `final_react` vs `--no-guard` run (`guard` events: replaced vs disabled_would_replace) | summary `by_category.changing_rules`; `report_from_log.py --tags final_react noguard` |
 | 7a | Response quality | Sample replies from `final_react` (`turn_end` events) scored with the rubric below | your table |
 | 7b | Failure analysis | failed cases in summary + log lines (`grep case_id`) | – |
 | 7c | Evidence appendix | Streamlit screenshots: confirmation (MS1), failure recovery (FL1/FL2), memory after restart (RC2/restart_demo) | screenshots |
@@ -53,9 +53,9 @@ Two team members score independently; report mean and agreement.
 | Refused by business rule | BR1–BR7 | 7 |
 | Returning customer, ≥3 sessions on different dates, changed facts, forget, past events | RC1–RC4 (2026-11-28, 12-10, 12-16, 2027-01-05) | 4 |
 | Changing rules (special challenge) incl. edge cases on the change date | CR1–CR8, BR3, BR6, MS2, MS3, RC2, RC4 | 14 |
-| Failures / restart | FL1–FL5, CR7 | 6 |
+| Failures / restart (tool outage, model down, concurrency) | FL1–FL8, CR7 | 9 |
 | Mixed language (Hinglish), context carry-over, decline | MD5, OOS5, HE1, HE2, CTX1, DEC1 | 6 |
-| **Total distinct cases** | | **49** |
+| **Total distinct cases** | | **52** |
 
 ## Suggested ownership split (4 members – adjust to who actually builds what)
 Each member owns working code **and** one evaluation activity, and reviews another member's PR.

@@ -73,7 +73,10 @@ def turn_mentions_fact(text: str, values: list[str], keys: list[str]) -> bool:
     """A conversation turn that states / repeats a forgotten preference."""
     low = text.lower()
     labels = [KEY_LABEL.get(k, k).split()[-1] for k in keys if k]  # branch, genre, author, method, note
-    cue = re.search(r"prefer|favou?rite|remember|usually|saved|" + "|".join(map(re.escape, labels or ["x^"])), low)
+    # cue words cover the ways members state preferences ("I like mystery", "I usually pick up at North",
+    # "contact me by SMS"); the main mechanism is the fact_turns index, this is the safety net
+    cue = re.search(r"prefer|favou?rite|remember|usually|saved|like|love|enjoy|pick(?:ing)? ?up|contact|notify|"
+                    r"reach me|message me|call me|read(?:ing)?|" + "|".join(map(re.escape, labels or ["x^"])), low)
     return bool(cue) and any(v and re.search(rf"\b{re.escape(v.lower())}\b", low) for v in values)
 
 
@@ -83,8 +86,14 @@ def _vhash(v: str) -> str:
 
 class LongTermMemory:
     def __init__(self, path: str, logger=None, state_dir: str | None = None):
+        self.path = path
         self.conn = sqlite3.connect(path, isolation_level=None, timeout=10, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        # secure_delete: SQLite overwrites deleted rows with zeros instead of just marking the
+        # space free, so a forgotten value does not stay readable inside memory.db (Task 4c).
+        # journal_mode=DELETE: no WAL file keeps old copies of pages after a commit.
+        self.conn.execute("PRAGMA secure_delete=ON")
+        self.conn.execute("PRAGMA journal_mode=DELETE")
         self.conn.executescript(MEM_SCHEMA)
         self.logger = logger
         self.state_dir = Path(state_dir) if state_dir else None
@@ -145,8 +154,22 @@ class LongTermMemory:
                                       (new, f"fact:{k}", ep["ep_id"]))
                     report["episodes_scrubbed"] += 1
         report["state_files_scrubbed"] = self._scrub_state_files(member_id, values, keys)
+        # rebuild the file so no page (free list, old cell) still holds the forgotten bytes
+        self.conn.execute("VACUUM")
+        report["file_residue"] = self.value_in_file(values)
         self._log(op="forget", keys=keys, **{k: v for k, v in report.items() if k != "keys"})
         return report
+
+    def value_in_file(self, values: list[str]) -> bool:
+        """Self-check after forget: are any of the values still present as raw bytes
+        in the database file (or a journal next to it)? Logged as file_residue."""
+        blobs = b""
+        for suffix in ("", "-journal", "-wal"):
+            fp = Path(self.path + suffix)
+            if fp.exists():
+                blobs += fp.read_bytes()
+        low = blobs.lower()
+        return any(v and len(v) >= 3 and v.lower().encode() in low for v in set(values))
 
     def _scrub_state_files(self, member_id: str, values: list[str], keys: list[str]) -> int:
         if not self.state_dir or not self.state_dir.exists():
@@ -163,8 +186,12 @@ class LongTermMemory:
             if data.get("pending_memory") and data["pending_memory"].get("key") in keys:
                 data["pending_memory"] = None
             stm = data.get("stm") or {}
-            for t in stm.get("turns", []):
-                if turn_mentions_fact(t.get("content", ""), values, keys):
+            turns = stm.get("turns", [])
+            marked = set()
+            for k in keys:                                   # turns recorded as the source of the fact
+                marked.update((data.get("fact_turns") or {}).pop(k, []))
+            for i, t in enumerate(turns):
+                if i in marked or turn_mentions_fact(t.get("content", ""), values, keys):
                     t["content"] = "[removed at member's request]"
             if stm.get("summary"):
                 for v in values:

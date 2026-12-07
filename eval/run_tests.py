@@ -127,6 +127,9 @@ def main():
     ap.add_argument("--temp-nlu", type=float)
     ap.add_argument("--temp-react", type=float)
     ap.add_argument("--no-fast-path", action="store_true")
+    ap.add_argument("--no-guard", action="store_true", help="ablation: guard checks + logs but does not replace (Task 6)")
+    ap.add_argument("--allow-llm-errors", action="store_true",
+                    help="run even if the model endpoint health check fails (results will be fallback results)")
     ap.add_argument("--nlu-only", action="store_true", help="only run NLU on the first turn of each case (Task 2b/2d)")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--sleep", type=float, default=0.0, help="pause between cases (rate limits on free tiers)")
@@ -136,7 +139,17 @@ def main():
                      system_prompt_version=args.prompt, nlu_strategy=args.nlu, temp_nlu=args.temp_nlu, temp_react=args.temp_react)
     if args.no_fast_path:
         overrides["use_fast_path"] = False
+    if args.no_guard:
+        overrides["use_guard"] = False
     base = get_settings(**overrides)
+    if base.provider != "mock":
+        # Reliability: never produce "LLM results" from a broken endpoint without noticing
+        hc = make_client(base).health_check()
+        if not hc["ok"]:
+            print(f"\n!! Model endpoint check FAILED: {hc['error']}")
+            print("   Fix SM_API_KEY / SM_BASE_URL / SM_MODEL in .env (or pass --allow-llm-errors to run anyway).")
+            if not args.allow_llm_errors:
+                sys.exit(2)
     run_dir = RESULTS_DIR / f"run_{args.tag}" / "data"
     logger = JsonlLogger(base.log_path, run_tag=args.tag)
     logger.log("run_start", argv=sys.argv[1:], settings=base.public_dict())
@@ -173,12 +186,15 @@ def main():
             s.state_dir = str(run_dir / "state")
             s.fault_injection = c.get("faults", "")
             Path(s.state_dir).mkdir(parents=True, exist_ok=True)
-            all_replies, first_frame, tok, lat, llm_calls = [], None, 0, 0.0, 0
+            all_replies, first_frame, tok, lat, llm_calls, llm_err = [], None, 0, 0.0, 0, 0
             t0 = time.perf_counter()
             error = None
             try:
                 for si, sess in enumerate(c["sessions"]):
-                    sm = ServiceMate(c["member"], sess["date"], s, logger=logger, case_id=c["id"], fresh_session=si > 0 and sess["date"] != c["sessions"][si - 1]["date"])
+                    member = sess.get("member", c["member"])          # a session may be another member (FL8)
+                    prev_same = [x for x in c["sessions"][:si] if x.get("member", c["member"]) == member]
+                    fresh = bool(prev_same) and prev_same[-1]["date"] != sess["date"]
+                    sm = ServiceMate(member, sess["date"], s, logger=logger, case_id=c["id"], fresh_session=fresh)
                     sm.opening()
                     replies = []
                     for turn in sess["turns"]:
@@ -188,6 +204,7 @@ def main():
                             first_frame = r.nlu
                         tok += r.tokens["total"]
                         llm_calls += r.tokens["calls"]
+                    llm_err += sm.llm.error_count          # failed model calls in this session
                     sm.close()
                     all_replies.append(replies)
             except Exception as e:  # a crash is a failed case, not a crashed run
@@ -201,10 +218,12 @@ def main():
             results.append({"case": c["id"], "category": "|".join(c["category"]), "hard": bool(HARD & set(c["category"])),
                             "passed": passed, "checks_ok": sum(ch["ok"] for ch in checks), "checks_total": len(checks),
                             **sc, "nlu_source": (first_frame or {}).get("nlu_source"), "llm_calls": llm_calls,
+                            "llm_errors": llm_err,
                             "tokens": tok, "latency_ms": lat, "error": error,
                             "failed_checks": json.dumps([ch for ch in checks if not ch["ok"]], default=str)[:600]})
             logger.log("case_result", case_id=c["id"], passed=passed, checks_ok=sum(ch["ok"] for ch in checks),
-                       checks_total=len(checks), tokens=tok, llm_calls=llm_calls, latency_ms=lat, error=error)
+                       checks_total=len(checks), tokens=tok, llm_calls=llm_calls, llm_errors=llm_err,
+                       latency_ms=lat, error=error)
             print(f"{'PASS' if passed else 'FAIL'} {c['id']:5s} {c['category']} tokens={tok} calls={llm_calls}"
                   + ("" if passed else f"  -> {[ (ch.get('type'), ch.get('got')) for ch in checks if not ch['ok']] or error}"))
             if args.sleep:
@@ -221,6 +240,11 @@ def main():
     (RESULTS_DIR / f"{args.tag}_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     logger.log("run_end", summary={k: v for k, v in summary.items() if k != "settings"})
     print(json.dumps({k: v for k, v in summary.items() if k != "settings"}, indent=2))
+    errs = summary["overall"].get("llm_errors", 0)
+    injected = sum(1 for c in cases if "llm:" in c.get("faults", ""))
+    if errs and base.provider != "mock":
+        print(f"\n!! WARNING: {errs} model call(s) failed during this run ({injected} case(s) inject LLM faults on purpose). "
+              "Check the log (event=llm_call, ok=false) before using these numbers.")
     print(f"\nWrote {out_csv} and {RESULTS_DIR / (args.tag + '_summary.json')}  (run_id={logger.run_id})")
 
 
@@ -234,6 +258,7 @@ def summarize(results: list[dict], nlu_only: bool) -> dict:
              "exact_frame_acc": round(sum(r["exact"] for r in rs) / n, 3)}
         if not nlu_only:
             d["task_pass_rate"] = round(sum(r["passed"] for r in rs) / n, 3)
+            d["llm_errors"] = sum(r.get("llm_errors", 0) for r in rs)
             d["mean_tokens"] = round(sum(r["tokens"] for r in rs) / n, 1)
             d["mean_llm_calls"] = round(sum(r["llm_calls"] for r in rs) / n, 2)
             d["mean_latency_ms"] = round(sum(r["latency_ms"] for r in rs) / n, 1)

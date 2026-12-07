@@ -430,8 +430,10 @@ class NLU:
             except Exception as e:
                 errors = [f"reprompt invalid: {e}"]
         if errors or frame is None:
-            # recovery step (c): rule-based fallback
-            frame, stage = rule_based_nlu(text, self.catalog, known_slots), "rule_fallback"
+            # recovery step (c): rule-based fallback. The stage name records WHY, so a run whose
+            # model endpoint is broken can never be mistaken for an LLM result (Task 5 / reliability).
+            frame = rule_based_nlu(text, self.catalog, known_slots)
+            stage = "rule_fallback" if r.ok else "rule_fallback_llm_error"
         if self.logger:
             self.logger.log("nlu_check", stage=stage, errors=errors,
                             intents=[i["intent"] for i in frame["intents"]], confirmation=frame.get("confirmation"))

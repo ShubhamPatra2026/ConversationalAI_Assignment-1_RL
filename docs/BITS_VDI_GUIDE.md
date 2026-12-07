@@ -77,7 +77,7 @@ Open the **browser inside the VDI** at <http://localhost:8501>.
 ## 7. Run the tests and experiments (evidence for the report)
 ```bash
 python -m pytest -q tests                  # unit tests
-python eval/run_tests.py --tag vdi_check   # 49 end-to-end cases
+python eval/run_tests.py --tag vdi_check   # 52 end-to-end cases
 ./scripts/run_all_experiments.sh           # everything for the report (archives old log first)
 ```
 Take screenshots of the VDI desktop showing the terminal + browser (the brief

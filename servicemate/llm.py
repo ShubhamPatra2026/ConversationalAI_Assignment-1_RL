@@ -53,6 +53,11 @@ def cost_usd(model: str, p: int, c: int) -> float:
     return round(p / 1e6 * pin + c / 1e6 * pout, 8)
 
 
+# Health-check results are cached per (endpoint, model, key) for the whole process,
+# so a test run with many sessions pings the provider only once.
+_HEALTH_CACHE: dict[tuple, dict] = {}
+
+
 class LLMClient:
     model: str = "base"
 
@@ -61,16 +66,35 @@ class LLMClient:
         self.logger = logger
         self.mock_handlers: dict[str, Callable[[dict], str]] = {}
         self.calls: list[dict] = []   # in-process usage record (for per-turn lifecycle tokens)
+        self.status: dict = {"ok": True, "checked": False, "error": None}   # last known endpoint health
+        self.error_count = 0
+        self._fault_p = settings.faults().get("llm", 0.0)
+        import random as _r
+        self._fault_rng = _r.Random(settings.random_seed)
 
     # subclasses implement _complete
     def _complete(self, messages, temperature, max_tokens, json_mode, meta) -> LLMResponse:  # pragma: no cover
         raise NotImplementedError
 
+    def health_check(self) -> dict:
+        """Base: nothing to check (mock). Subclasses ping the endpoint."""
+        self.status = {"ok": True, "checked": True, "error": None}
+        return self.status
+
     def chat(self, messages: list[dict], purpose: str, temperature: float = 0.0, max_tokens: int = 256,
              json_mode: bool = False, meta: dict | None = None) -> LLMResponse:
-        resp = self._complete(messages, temperature, max_tokens, json_mode, meta or {})
+        if self._fault_p and self._fault_rng.random() < self._fault_p:
+            # fault injection (Task 3d): simulate the model endpoint being down / key rejected
+            resp = LLMResponse("", count_messages(messages), 0, 0.0, self.model, ok=False,
+                               error="SIMULATED_LLM_FAILURE (fault injection llm)", usage_source="estimated")
+        else:
+            resp = self._complete(messages, temperature, max_tokens, json_mode, meta or {})
+        if not resp.ok:
+            self.error_count += 1
+            self.status = {"ok": False, "checked": True, "error": resp.error}
         self.calls.append({"purpose": purpose, "prompt_tokens": resp.prompt_tokens,
-                           "completion_tokens": resp.completion_tokens, "latency_ms": resp.latency_ms, "ok": resp.ok})
+                           "completion_tokens": resp.completion_tokens, "latency_ms": resp.latency_ms, "ok": resp.ok,
+                           "error": resp.error})
         if self.logger:
             self.logger.log(
                 "llm_call", purpose=purpose, model=resp.model, provider=self.s.provider,
@@ -85,12 +109,50 @@ class LLMClient:
         return resp
 
 
+# 4xx errors that will not go away by retrying (bad key, bad model id, bad request)
+_PERMANENT_4XX = {400, 401, 403, 404, 422}
+
+
 class OpenAICompatClient(LLMClient):
     def __init__(self, settings: Settings, logger=None):
         super().__init__(settings, logger)
         self.model = settings.model
         self.url = settings.base_url.rstrip("/") + "/chat/completions"
         self._json_supported = True
+
+    @staticmethod
+    def _err_text(r) -> str:
+        """Short, key-free description of an HTTP error (shown in UI and log)."""
+        msg = ""
+        try:
+            j = r.json()
+            e = j.get("error", j) if isinstance(j, dict) else j
+            if isinstance(e, list) and e:
+                e = e[0].get("error", e[0]) if isinstance(e[0], dict) else e[0]
+            msg = e.get("message", "") if isinstance(e, dict) else str(e)
+        except Exception:
+            msg = (r.text or "")[:200]
+        msg = re.sub(r"(sk|gsk|AIza)[A-Za-z0-9_\-]{8,}", "<KEY>", str(msg))   # never echo a key
+        return f"HTTP {r.status_code}: {msg[:180]}".strip()
+
+    def health_check(self) -> dict:
+        """One tiny request at session start, cached per process. A failure is shown
+        in the UI / CLI and makes eval/run_tests.py stop, instead of silently running
+        every turn on the rule-based fallback."""
+        key = (self.url, self.model, hash(self.s.api_key))
+        if key in _HEALTH_CACHE:
+            self.status = dict(_HEALTH_CACHE[key])
+            return self.status
+        if not self.s.api_key and "localhost" not in self.url and "127.0.0.1" not in self.url:
+            st = {"ok": False, "checked": True, "error": "No API key set (SM_API_KEY in .env or the sidebar field)."}
+        else:
+            r = self._complete([{"role": "user", "content": "Reply with the word OK."}], 0.0, 3, False, {})
+            st = {"ok": r.ok, "checked": True, "error": r.error, "latency_ms": r.latency_ms}
+        _HEALTH_CACHE[key] = st
+        self.status = dict(st)
+        if self.logger:
+            self.logger.log("llm_health", model=self.model, provider=self.s.provider, **st)
+        return self.status
 
     def _complete(self, messages, temperature, max_tokens, json_mode, meta) -> LLMResponse:
         headers = {"Content-Type": "application/json"}
@@ -101,22 +163,33 @@ class OpenAICompatClient(LLMClient):
             body["response_format"] = {"type": "json_object"}
         t0 = time.perf_counter()
         last_err = None
-        for attempt in range(5):  # transport-level retry with back-off (429 / 5xx / timeouts)
+
+        def fail(err):
+            return LLMResponse("", count_messages(messages), 0, round((time.perf_counter() - t0) * 1000, 1),
+                               self.model, ok=False, error=err, usage_source="estimated")
+
+        for attempt in range(5):  # transport-level retry with back-off (429 / 5xx / timeouts only)
             try:
                 r = requests.post(self.url, headers=headers, json=body, timeout=self.s.request_timeout_s)
                 if r.status_code == 400 and "response_format" in body:
-                    # some servers do not support JSON mode - retry without it
-                    self._json_supported = False
-                    body.pop("response_format")
-                    continue
+                    err = self._err_text(r)
+                    # only switch JSON mode off when the server actually complains about it -
+                    # a 400 caused by a bad key or model id must NOT disable it for the session
+                    if re.search(r"response_format|json", err, re.I):
+                        self._json_supported = False
+                        body.pop("response_format")
+                        continue
+                    return fail(err)
                 if r.status_code in (429, 500, 502, 503, 504):
-                    last_err = f"HTTP {r.status_code}"
+                    last_err = self._err_text(r)
                     try:  # free tiers send Retry-After on rate limits
                         wait = float(r.headers.get("retry-after", 0))
                     except ValueError:
                         wait = 0
                     time.sleep(min(30.0, max(wait, 2.0 * (attempt + 1))))
                     continue
+                if r.status_code in _PERMANENT_4XX or 400 <= r.status_code < 500:
+                    return fail(self._err_text(r))          # no point retrying a bad key / model id
                 r.raise_for_status()
                 data = r.json()
                 text = data["choices"][0]["message"].get("content") or ""
@@ -127,11 +200,10 @@ class OpenAICompatClient(LLMClient):
                 if p is None or c is None:
                     p, c, src = count_messages(messages), count_tokens(text), "estimated"
                 return LLMResponse(text, p, c, round((time.perf_counter() - t0) * 1000, 1), self.model, usage_source=src)
-            except requests.RequestException as e:
-                last_err = str(e)[:200]
+            except (requests.RequestException, ValueError, KeyError, IndexError) as e:
+                last_err = f"{type(e).__name__}: {str(e)[:160]}"
                 time.sleep(1.0 * (attempt + 1))
-        return LLMResponse("", count_messages(messages), 0, round((time.perf_counter() - t0) * 1000, 1),
-                           self.model, ok=False, error=last_err or "unknown", usage_source="estimated")
+        return fail(last_err or "unknown")
 
 
 class MockLLM(LLMClient):

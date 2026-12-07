@@ -33,6 +33,7 @@ class ConversationState:
     queued_intents: list = field(default_factory=list)  # remaining asks of a multi-request message
     stm: dict = field(default_factory=dict)             # serialised short-term memory
     memory_cache: dict = field(default_factory=dict)    # LTM facts loaded at session start (key -> value)
+    fact_turns: dict = field(default_factory=dict)      # memory key -> indices of STM turns that stated it (for forget)
     last_tool_results: list = field(default_factory=list)
     history_log: list = field(default_factory=list)     # compact list of state transitions (for Task 4a)
 

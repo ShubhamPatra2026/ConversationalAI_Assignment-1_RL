@@ -86,8 +86,17 @@ class Settings:
     # ---- Optimisation (Task 5b) ------------------------------------------------
     use_fast_path: bool = _env("SM_FAST_PATH", "1") == "1"   # deterministic router for trivial turns
 
+    # ---- Own improvement (Task 6): grounded-claim guard ------------------------
+    # 1 = replace replies that fail the guard (default); 0 = ablation run: the guard
+    # still CHECKS every reply and logs what it would have replaced, but lets it through.
+    use_guard: bool = _env("SM_GUARD", "1") == "1"
+
+    # ---- Reliability: check the model endpoint at session start -----------------
+    llm_health_check: bool = _env("SM_LLM_HEALTH_CHECK", "1") == "1"
+
     # ---- Fault injection for failure tests (Task 3d) ---------------------------
     # e.g. "check_availability:1.0,reserve_book:0.0" = probability of failure
+    # "llm:1.0" simulates the model endpoint failing (API down / bad key)
     fault_injection: str = _env("SM_FAULTS", "")
     random_seed: int = int(_env("SM_SEED", "42"))
 

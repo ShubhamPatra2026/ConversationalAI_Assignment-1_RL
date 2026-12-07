@@ -19,6 +19,9 @@ def main():
     a = ap.parse_args()
     sm = ServiceMate(a.member, a.date, run_tag="cli")
     print(f"[ServiceMate | member {a.member} | session date {a.date} | model {sm.llm.model}]")
+    if not sm.llm.status.get("ok", True):
+        print(f"!! WARNING: model endpoint not working ({sm.llm.status.get('error')}). "
+              "Replies come from the rule-based fallback - they are NOT model results.")
     print("BOT:", sm.opening())
     last = None
     while True:
@@ -42,6 +45,8 @@ def main():
             print(json.dumps(sm.ltm.all_for(sm.member_id), indent=1))
             continue
         last = sm.handle(t)
+        for w in last.warnings:
+            print("!! WARNING:", w)
         print("BOT:", last.reply)
     sm.close()
 

@@ -68,14 +68,17 @@ with st.sidebar:
         budget = st.slider("Context budget (tokens)", 1000, 8000, 3000, 250)
         budget_strategy = st.radio("Budget strategy", ["priority", "fifo"], horizontal=True)
         fast_path = st.toggle("Fast path (optimisation: no LLM for trivial turns)", value=True)
+        use_guard = st.toggle("Grounded-claim guard (own improvement)", value=True,
+                              help="Off = ablation: replies are still checked and the result logged, but not replaced.")
         t_nlu = st.slider("Temperature – NLU", 0.0, 1.0, 0.0, 0.1)
         t_react = st.slider("Temperature – ReAct", 0.0, 1.0, 0.0, 0.1)
         t_resp = st.slider("Temperature – replies", 0.0, 1.0, 0.3, 0.1)
 
     with st.expander("4 · Failure injection (Task 3d)", expanded=False):
         faults = {}
-        for tname in TOOL_SPECS:
-            p = st.slider(tname, 0.0, 1.0, 0.0, 0.1, key=f"f_{tname}")
+        for tname in list(TOOL_SPECS) + ["llm"]:
+            label = "llm (model endpoint)" if tname == "llm" else tname
+            p = st.slider(label, 0.0, 1.0, 0.0, 0.1, key=f"f_{tname}")
             if p:
                 faults[tname] = p
     fault_str = ",".join(f"{k}:{v}" for k, v in faults.items())
@@ -84,7 +87,7 @@ with st.sidebar:
         kw = dict(provider=preset["provider"], model=model if preset["provider"] != "mock" else "mock-rule-llm",
                   base_url=base_url, system_prompt_version=prompt_v, nlu_strategy=nlu_strategy, agent_mode=agent_mode,
                   stm_strategy=stm, stm_window_turns=stm_k, ltm_ranking=ltm_rank, context_budget=budget,
-                  budget_strategy=budget_strategy, use_fast_path=fast_path, temp_nlu=t_nlu, temp_react=t_react,
+                  budget_strategy=budget_strategy, use_fast_path=fast_path, use_guard=use_guard, temp_nlu=t_nlu, temp_react=t_react,
                   temp_respond=t_resp, fault_injection=fault_str)
         s = get_settings(**kw)
         if api_key:
@@ -123,6 +126,13 @@ if sm:
     st.caption(f"Member **{sm.member_id}** · session date **{sm.session_date}** · session {sm.st.session_id} · "
                f"model **{sm.llm.model}** · prompt {sm.s.system_prompt_version} · agent {sm.s.agent_mode}"
                + (" · ♻ resumed from saved state" if sm.resumed else ""))
+    if not sm.llm.status.get("ok", True):
+        st.error(f"**Model endpoint is not working:** {sm.llm.status.get('error')}  \n"
+                 "Replies will come from the rule-based fallback and templates, so they are NOT model results. "
+                 "Check the API key / base URL / model id in the sidebar or .env, then start the session again.")
+    if ss.last_turn is not None and getattr(ss.last_turn, "warnings", None):
+        for w in ss.last_turn.warnings:
+            st.warning(w)
 else:
     st.info("Choose a member and a session date in the sidebar, then press **Start session**. "
             "The offline mock model works without any API key.")

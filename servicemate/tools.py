@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import uuid
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -146,9 +147,27 @@ def validate_args(tool: str, args: dict | None) -> dict:
     return clean
 
 
-def idempotency_key(member_id: str, tool: str, args: dict, session_date: str) -> str:
-    canon = json.dumps({"m": member_id, "t": tool, "a": args, "d": session_date}, sort_keys=True)
+def idempotency_key(member_id: str, tool: str, args: dict, session_date: str, request_id: str = "") -> str:
+    """Key of ONE confirmed request.
+
+    request_id is created when the change is previewed and travels with the pending
+    action (saved state). So: the same request confirmed twice (double "yes", double
+    click, crash after commit + retry) -> same key -> applied once; a NEW request
+    with the same arguments (e.g. a second ₹20 payment later the same day) gets a new
+    preview -> new key -> is applied as the member asked."""
+    canon = json.dumps({"m": member_id, "t": tool, "a": args, "d": session_date, "r": request_id}, sort_keys=True)
     return "idk_" + hashlib.sha256(canon.encode()).hexdigest()[:16]
+
+
+# Fields compared between the confirmed preview and the re-check at apply time. If any
+# differs (another member took the last copy, a fee changed...), the change is NOT
+# applied and the member is asked again with the new details.
+MATERIAL_FIELDS = {
+    "reserve_book": ("status", "branch", "book_id"),
+    "cancel_reservation": ("fee", "status"),
+    "renew_loan": ("new_due", "renewals_after"),
+    "pay_fine": ("amount",),
+}
 
 
 # --------------------------------------------------------------------------- context
@@ -472,17 +491,26 @@ class ToolExecutor:
                 else:
                     check, _ = WRITE_IMPL[tool]
                     plan, cites = check(self.ctx, **clean)
+                    request_id = uuid.uuid4().hex[:12]
                     out = _res(tool, data=plan, message=describe_plan(tool, plan), citations=cites,
-                               needs_confirmation=True, args=clean,
-                               idempotency_key=idempotency_key(self.ctx.member_id, tool, clean, self.ctx.session_date))
+                               needs_confirmation=True, args=clean, request_id=request_id,
+                               idempotency_key=idempotency_key(self.ctx.member_id, tool, clean, self.ctx.session_date, request_id))
             except ToolError as e:
                 out = _res(tool, ok=False, error=e.code, message=e.message, retryable=isinstance(e, ToolUnavailable))
         self._log(tool=tool, phase="preview" if tool in MUTATING else "read", args=args, ok=out["ok"],
                   error=out.get("error"), latency_ms=t.ms, citations=out.get("citations"))
         return out
 
-    def execute_change(self, tool: str, args: dict, confirmed: bool) -> dict:
-        """Apply a write tool AFTER customer confirmation. Idempotent."""
+    def execute_change(self, tool: str, args: dict, confirmed: bool, idem_key: str | None = None,
+                       expected: dict | None = None) -> dict:
+        """Apply a write tool AFTER customer confirmation. Idempotent.
+
+        idem_key : the key created at preview time (pending action). Without it a key is
+                   derived from the arguments + date (legacy behaviour, used by unit tests).
+        expected : the plan the member confirmed. If the re-check inside the transaction
+                   gives materially different details, nothing is applied and the error
+                   CHANGED_SINCE_PREVIEW carries the new description so the member can be
+                   asked again."""
         if tool not in MUTATING:
             return self.call(tool, args)
         if not confirmed:
@@ -490,23 +518,32 @@ class ToolExecutor:
         with Timer() as t:
             try:
                 clean = validate_args(tool, args)
-                key = idempotency_key(self.ctx.member_id, tool, clean, self.ctx.session_date)
+                key = idem_key or idempotency_key(self.ctx.member_id, tool, clean, self.ctx.session_date)
                 prev = self.ctx.conn.execute("SELECT result_json FROM idempotency WHERE key=?", (key,)).fetchone()
                 if prev:
                     out = {**json.loads(prev["result_json"]), "duplicate": True,
-                           "message": "This change was already made earlier - nothing was done twice."}
+                           "message": "This request was already completed earlier - nothing was done again."}
                 else:
                     self._maybe_fail(tool)
                     check, apply = WRITE_IMPL[tool]
                     with transaction(self.ctx.conn):
                         _expire_holds(self.ctx)
                         plan, cites = check(self.ctx, **clean)      # re-validate inside the transaction
+                        if expected:
+                            diff = {f: (expected.get(f), plan.get(f)) for f in MATERIAL_FIELDS.get(tool, ())
+                                    if expected.get(f) != plan.get(f)}
+                            if diff:
+                                e = ToolError("CHANGED_SINCE_PREVIEW", describe_plan(tool, plan))
+                                e.new_plan, e.diff = plan, diff
+                                raise e
                         result = apply(self.ctx, plan)
                         out = _res(tool, data=result, message="done", citations=cites, idempotency_key=key)
                         self.ctx.conn.execute("INSERT INTO idempotency VALUES (?,?,?,?,?)",
                                               (key, tool, self.ctx.member_id, json.dumps(out), self.ctx.session_date))
             except ToolError as e:
                 out = _res(tool, ok=False, error=e.code, message=e.message, retryable=isinstance(e, ToolUnavailable))
+                if e.code == "CHANGED_SINCE_PREVIEW":
+                    out.update(new_plan=e.new_plan, changed_fields=list(e.diff))
         self._log(tool=tool, phase="apply", args=args, ok=out["ok"], error=out.get("error"),
                   duplicate=out.get("duplicate", False), latency_ms=t.ms, citations=out.get("citations"),
                   idempotency_key=out.get("idempotency_key"))

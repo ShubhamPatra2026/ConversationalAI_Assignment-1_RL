@@ -94,7 +94,10 @@ def confirm_question(desc: str) -> str:
 
 def action_done(tool: str, data: dict, duplicate: bool = False) -> str:
     if duplicate:
-        return "That change was already made earlier - I did not do it twice. " + action_done(tool, data).split(" (ref")[0]
+        # Never re-state an old result as if it had just happened (Task 3d): say plainly
+        # that nothing new was done and label the earlier result as earlier.
+        return ("That request was already completed earlier, so I did not do it again - nothing new was changed. "
+                f"(Earlier result: {action_done(tool, data)})")
     if tool == "reserve_book":
         if data["status"] == "ready":
             return (f"Done - '{data['title']}' is reserved at {data['branch']} branch (reservation {data['res_id']}). "

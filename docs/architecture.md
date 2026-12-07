@@ -47,7 +47,7 @@ flowchart LR
 | 4 Route | `ROUTE` | fixed / workflow / ReAct agent (see Task 1c table in README). |
 | 5 Plan–act–observe | `ReactAgent.run` | Own ReAct loop with stopping rules S1–S6; a data-changing tool only **previews**; transient errors retried twice; repeated failing calls blocked. |
 | 6 Confirm & apply | `_apply_pending` → `ToolExecutor.execute_change` | Re-validates inside a DB transaction; idempotency key prevents duplicates; episode written to long-term memory. |
-| 7 Respond | `_compose` + `guards.check_reply` | LLM reply grounded on tool facts; guard replaces any reply with unsupported success claims or ungrounded ₹/day numbers by the template. |
+| 7 Respond | `_compose` + `guards.check_reply` | LLM reply grounded on tool facts; guard replaces any reply with unsupported success claims or ungrounded ₹/day numbers by the template (`SM_GUARD=0` = ablation: check + log only). Every prompt (ReAct steps and replies, incl. tool definitions, scratchpad and facts) is built by `ServiceMate.build_prompt` under the token budget; the measured size is logged. |
 | 8 Persist | `StateStore.save`, `JsonlLogger.log` | State saved atomically after every step; every LLM/tool call logged with tokens, latency, cost, rule citations. |
 
 ## Main design choices and rejected alternatives

@@ -32,7 +32,7 @@ from .privacy import redact
 from .react import INTENT_TOOLS, BaselineAgent, ReactAgent
 from .rules import RuleBook
 from .state import ConversationState, StateStore
-from .tokens import TOKENIZER_NAME
+from .tokens import TOKENIZER_NAME, count_messages
 from .tools import MUTATING, ToolContext, ToolExecutor, tool_schema_text
 
 ROUTE = {
@@ -54,6 +54,7 @@ class TurnResult:
     nlu: dict | None = None
     budget: dict | None = None
     latency_ms: float = 0.0
+    warnings: list = field(default_factory=list)     # operator-facing (shown in UI/CLI, not to the member)
 
 
 class ServiceMate:
@@ -94,10 +95,18 @@ class ServiceMate:
                                        "pending": prev.pending_action, "from_date": prev.session_date}
         self.stm = restore_stm(self.st.stm, self._summarize) if self.st.stm else make_stm(self.s.stm_strategy, self.s.stm_window_turns, self._summarize)
         self.st.memory_cache = {f["key"]: f["value"] for f in self.ltm.all_for(member_id)["facts"]}
+        # every log event is redacted against this member's stored / pending / just-stated memory values
+        self._turn_terms: list[str] = []
+        self.logger.redact_terms = lambda: (list(self.st.memory_cache.values()) + self._turn_terms +
+                                            ([self.st.pending_memory.get("value")] if self.st.pending_memory else []))
+        # reliability: check the model endpoint once, so a broken key / model id is visible at once
+        if self.s.llm_health_check:
+            self.llm.health_check()
         self.logger.set_context(session_id=self.st.session_id, member_id=member_id, session_date=session_date,
                                 case_id=case_id)
         self.logger.log("session_start", resumed=self.resumed, settings=self.s.public_dict(), tokenizer=TOKENIZER_NAME,
-                        rules_snapshot=[r.citation for r in self.rules.snapshot(session_date)])
+                        rules_snapshot=[r.citation for r in self.rules.snapshot(session_date)],
+                        llm_status=self.llm.status)
         self._save()
 
     # ================================================================ helpers
@@ -126,8 +135,13 @@ class ServiceMate:
     def _call_read(self, tool: str, args: dict) -> dict:
         return self.agent.call_with_retry(tool, args) if hasattr(self.agent, "call_with_retry") else self.ex.call(tool, args)
 
-    def build_system_prompt(self, intent: str | None, user_text: str) -> tuple[str, str, dict]:
-        """Assemble the prompt under the token budget. Returns (system, history_text, budget_report)."""
+    def build_prompt(self, intent: str | None, user_text: str, instructions: str = "", tools_lines=None,
+                     scratch_lines=None, facts_text: str | None = None) -> dict:
+        """Assemble ALL parts of a prompt under the token budget (Task 4e).
+
+        Returns the fitted texts (system, history, tools, scratchpad, facts) and the
+        budget report object. The caller builds the messages from these parts,
+        then records the measured size with `log_budget()`."""
         topic = {"reserve_book": "reservations", "cancel_reservation": "reservations", "renew_loan": "loans",
                  "check_fines": "fines", "pay_fine": "fines"}.get(intent or "")
         snap = self.rules.snapshot(self.session_date)
@@ -143,14 +157,18 @@ class ServiceMate:
         core = self.sys_template.split("RULES VALID TODAY")[0] if "RULES VALID TODAY" in self.sys_template else self.sys_template
         core = render(core, session_date=self.session_date)
         sections = [Section("system_core", [core]),
+                    Section("instructions", [instructions] if instructions else []),
                     Section("rules_today", rule_lines + (["UPCOMING:"] + upcoming if upcoming else [])),
                     Section("task_state", [task]),
+                    Section("tools", list(tools_lines or [])),
+                    Section("facts", [facts_text] if facts_text else []),
+                    Section("scratchpad", list(scratch_lines or [])),
                     Section("ltm", mem_lines),
                     Section("stm_summary", [self.stm.summary] if getattr(self.stm, "summary", "") else []),
                     Section("stm_history", hist),
                     Section("user_message", [user_text])]
         if self.s.system_prompt_version == "v1":
-            sections[1].items = []          # v1 has no rule injection (that is what v2 fixed)
+            sections[2].items = []          # v1 has no rule injection (that is what v2 fixed)
         fitted, rep = self.budget.fit(sections)
         f = {s.name: s.text for s in fitted}
         if self.s.system_prompt_version == "v1":
@@ -160,28 +178,66 @@ class ServiceMate:
                       "\n\nWHAT WE KNOW ABOUT THE MEMBER (only use if relevant)\n" + (f["ltm"] or "(nothing stored)") +
                       "\n\nTASK STATE\n" + f["task_state"])
         history = ((f"(earlier: {f['stm_summary']})\n" if f["stm_summary"] else "") + f["stm_history"]).strip()
-        self.logger.log("budget", intent=intent, **rep.as_dict())
-        return system, history, rep.as_dict()
+        return {"system": system, "history": history, "tools": f["tools"], "scratchpad": f["scratchpad"],
+                "facts": f["facts"], "report": rep}
+
+    def log_budget(self, intent: str | None, purpose: str, rep, messages: list[dict] | None):
+        """Log the budget split together with the size of the messages really sent."""
+        if messages is not None:
+            rep.measured = count_messages(messages)
+        self.logger.log("budget", intent=intent, purpose=purpose, **rep.as_dict())
+        return rep.as_dict()
+
+    def build_system_prompt(self, intent: str | None, user_text: str) -> tuple[str, str, dict]:
+        """Compatibility helper (UI, eval/compare_budget.py): system prompt + history only."""
+        b = self.build_prompt(intent, user_text)
+        msgs = [{"role": "system", "content": b["system"]}] + ([{"role": "system", "content": b["history"]}] if b["history"] else []) \
+            + [{"role": "user", "content": user_text}]
+        return b["system"], b["history"], self.log_budget(intent, "system_prompt", b["report"], msgs)
+
+    def react_prompt_builder(self, intent: str, user_text: str):
+        """Callback for the ReAct loop: fits instructions + tools + scratchpad + context into
+        the budget at EVERY step, and returns the messages to send."""
+        def build(instructions: str, tools_lines: list[str], scratch_lines: list[str]) -> list[dict]:
+            b = self.build_prompt(intent, user_text, instructions=instructions, tools_lines=tools_lines,
+                                  scratch_lines=scratch_lines)
+            user = instructions.replace("{tools}", b["tools"]).replace("{scratchpad}", b["scratchpad"] or "(none yet)")
+            msgs = [{"role": "system", "content": b["system"]}]
+            if b["history"]:
+                msgs.append({"role": "system", "content": "Recent conversation:\n" + b["history"]})
+            msgs.append({"role": "user", "content": user})
+            self.log_budget(intent, "react_step", b["report"], msgs)
+            return msgs
+        return build
 
     def _compose(self, intent: str, user_text: str, facts: dict, template_text: str, succeeded: set[str],
                  use_llm: bool) -> str:
         """LLM-written reply grounded on facts, checked by the guard; template fallback."""
         if not use_llm:
             return template_text
-        system, history, _ = self.build_system_prompt(intent, user_text)
-        facts_json = json.dumps(facts, default=str)[:2500]
-        msgs = [{"role": "system", "content": system}]
-        if history:
-            msgs.append({"role": "system", "content": "Recent conversation:\n" + history})
-        msgs.append({"role": "user", "content": render(self.respond_template, text=user_text, facts=facts_json)})
+        instructions = render(self.respond_template, text=user_text, facts="{facts}")
+        b = self.build_prompt(intent, user_text, instructions=instructions.replace("{facts}", ""),
+                              facts_text=json.dumps(facts, default=str))
+        facts_json = b["facts"]
+        msgs = [{"role": "system", "content": b["system"]}]
+        if b["history"]:
+            msgs.append({"role": "system", "content": "Recent conversation:\n" + b["history"]})
+        msgs.append({"role": "user", "content": instructions.replace("{facts}", facts_json)})
+        self.log_budget(intent, "respond", b["report"], msgs)
         r = self.llm.chat(msgs, purpose=f"respond_{intent}", temperature=self.s.temp_respond,
                           max_tokens=self.s.max_tokens_respond, meta={"kind": "respond", "fallback": template_text})
         self._respond_tokens += r.total_tokens
         if not r.ok or not r.text.strip():
-            self.logger.log("guard", intent=intent, result="llm_failed_template_used")
+            self.logger.log("guard", intent=intent, result="llm_failed_template_used", error=r.error)
             return template_text
         old_vals = {str(v["value"]) for rid, rr in self.rules.rules.items() for v in rr["versions"]}
-        issues = check_reply(r.text, facts_json + " " + template_text + " " + self.session_date, succeeded, old_vals)
+        issues = check_reply(r.text, json.dumps(facts, default=str) + " " + template_text + " " + self.session_date,
+                             succeeded, old_vals)
+        if not self.s.use_guard:
+            # ablation mode (Task 6 "show its effect"): still CHECK and log, but do not replace
+            self.logger.log("guard", intent=intent, result="disabled_would_replace" if issues else "disabled_pass",
+                            issues=issues)
+            return r.text.strip()
         self.logger.log("guard", intent=intent, result="pass" if not issues else "replaced", issues=issues)
         return r.text.strip() if not issues else template_text
 
@@ -213,8 +269,10 @@ class ServiceMate:
         if st.active_task and st.active_task.get("status") == "collecting_slots":
             known.update({k: v for k, v in st.active_task["slots"].items() if v})
             known["_awaiting"] = {"intent": st.active_task["intent"], "missing": st.active_task.get("missing")}
+        errors_before = self.llm.error_count
         frame = self.nlu.understand(text, known_slots=known)
-        mem_terms = list(st.memory_cache.values()) + [m.get("value") for m in frame["memory"] if m.get("value")]
+        self._turn_terms = [m.get("value") for m in frame["memory"] if m.get("value")]
+        mem_terms = list(st.memory_cache.values()) + self._turn_terms
         self.logger.log("turn_start", turn=st.turn, user_text=redact(text, mem_terms))
         life.append({"stage": "understand", "detail": {"intents": [(i["intent"], i["slots"], i.get("missing")) for i in frame["intents"]],
                                                         "memory": frame["memory"], "confirmation": frame["confirmation"],
@@ -308,11 +366,19 @@ class ServiceMate:
         lat = round((time.perf_counter() - t0) * 1000, 1)
         tok = self._tokens_since(call_mark, detail=True)
         life.append({"stage": "respond", "detail": reply[:300], "tokens": self._respond_tokens})
+        llm_errors = self.llm.error_count - errors_before
+        warnings = []
+        if llm_errors:
+            last = next((c["error"] for c in reversed(self.llm.calls) if not c["ok"]), None)
+            warnings.append(f"{llm_errors} model call(s) failed this turn ({last}); the rule-based fallback "
+                            "or a template was used instead. Results from this turn are NOT model results.")
         self.logger.log("turn_end", turn=st.turn, reply=redact(reply, mem_terms + list(st.memory_cache.values())),
                         nlu_source=frame.get("nlu_source"), intents=[i["intent"] for i in frame["intents"]],
                         llm_calls=tok["calls"], prompt_tokens=tok["prompt"], completion_tokens=tok["completion"],
-                        latency_ms=lat, pending_action=bool(st.pending_action), stm_tokens=self.stm.tokens())
-        return TurnResult(reply=reply, lifecycle=life, tokens=tok, nlu=frame, latency_ms=lat)
+                        llm_errors=llm_errors, latency_ms=lat, pending_action=bool(st.pending_action),
+                        stm_tokens=self.stm.tokens())
+        self._turn_terms = []
+        return TurnResult(reply=reply, lifecycle=life, tokens=tok, nlu=frame, latency_ms=lat, warnings=warnings)
 
     def _tokens_since(self, mark: int, detail: bool = False):
         calls = self.llm.calls[mark:]
@@ -346,8 +412,11 @@ class ServiceMate:
             from .memory import turn_mentions_fact
             keys = [m["key"]] if m["key"] != "*" else list(KEY_LABEL)
             vals = [v for v in values if v]
-            for t in self.stm.turns:
-                if turn_mentions_fact(t["content"], vals, keys):
+            marked = set()
+            for k in keys:
+                marked.update(st.fact_turns.pop(k, []))
+            for i, t in enumerate(self.stm.turns):
+                if i in marked or turn_mentions_fact(t["content"], vals, keys):
                     t["content"] = "[removed at member's request]"
             if getattr(self.stm, "summary", ""):
                 for v in vals:
@@ -362,6 +431,11 @@ class ServiceMate:
             if cur and str(cur).lower() == str(m["value"]).lower():
                 return f"I already have your {KEY_LABEL.get(m['key'], m['key'])} as {cur}."
             st.pending_memory = {"key": m["key"], "value": m["value"]}
+            # this turn (user message + our reply) is where the fact was stated: remember the
+            # positions so a later "forget" removes them whatever wording was used
+            n = len(self.stm.turns)
+            st.fact_turns.setdefault(m["key"], [])
+            st.fact_turns[m["key"]] = sorted(set(st.fact_turns[m["key"]]) | {n, n + 1, n + 2, n + 3})
             life.append({"stage": "plan", "detail": "ask consent before saving a preference", "tokens": 0})
             return responder.ask_memory_consent(m["key"], m["value"]) + (f" (currently: {cur})" if cur else "")
         return ""
@@ -424,8 +498,7 @@ class ServiceMate:
             return " ".join(notes + [self._compose(name, text, {"tool_result": res, "session_date": self.session_date}, template, set(), use_llm)])
 
         # ---- ReAct agent ----
-        system, history, _ = self.build_system_prompt(name, text)
-        out = self.agent.run(name, slots, self.session_date, system_prompt=system, history_text=history)
+        out = self.agent.run(name, slots, self.session_date, prompt_builder=self.react_prompt_builder(name, text))
         for s_ in out.steps:
             life.append({"stage": "plan", "detail": s_["thought"], "tokens": s_.get("tokens", 0)})
             life.append({"stage": "act", "detail": f"{s_['action']}({s_['input']})", "tokens": 0})
@@ -460,16 +533,34 @@ class ServiceMate:
                 st.pending_action = None
                 return responder.tool_failed(p["tool"], res["message"])
             st.pending_action = {**p, "description": res["message"], "preview_date": self.session_date,
-                                 "idempotency_key": res["idempotency_key"], "citations": res.get("citations", [])}
+                                 "idempotency_key": res["idempotency_key"], "plan": res["data"],
+                                 "citations": res.get("citations", [])}
             return ("The rules may have changed since you asked (today is " + self.session_date + "). " +
                     responder.confirm_question(res["message"]))
-        res = self.ex.execute_change(p["tool"], p["args"], confirmed=True)
+        res = self.ex.execute_change(p["tool"], p["args"], confirmed=True, idem_key=p.get("idempotency_key"),
+                                     expected=p.get("plan"))
         attempt = 0
         while not res["ok"] and res.get("retryable") and attempt < 2:
             attempt += 1
             time.sleep(0.2 * attempt)
             self.logger.log("tool_retry", tool=p["tool"], attempt=attempt, phase="apply")
-            res = self.ex.execute_change(p["tool"], p["args"], confirmed=True)
+            res = self.ex.execute_change(p["tool"], p["args"], confirmed=True, idem_key=p.get("idempotency_key"),
+                                         expected=p.get("plan"))
+        if not res["ok"] and res.get("error") == "CHANGED_SINCE_PREVIEW":
+            # e.g. another member took the last copy between preview and "yes": nothing was applied;
+            # show the new details and ask again (new request -> new idempotency key)
+            fresh = self.ex.call(p["tool"], p["args"])
+            life.append({"stage": "observe", "detail": {"ok": False, "error": "CHANGED_SINCE_PREVIEW",
+                                                         "changed": res.get("changed_fields")}, "tokens": 0})
+            if not fresh["ok"]:
+                st.pending_action = None
+                st.active_task = None
+                return responder.tool_failed(p["tool"], fresh["message"])
+            st.pending_action = {**p, "description": fresh["message"], "idempotency_key": fresh["idempotency_key"],
+                                 "plan": fresh["data"], "citations": fresh.get("citations", [])}
+            st.note("changed_since_preview", tool=p["tool"], fields=res.get("changed_fields"))
+            return ("Something changed since you confirmed, so I have NOT made the change yet. " +
+                    responder.confirm_question(fresh["message"]))
         life.append({"stage": "act", "detail": f"APPLY {p['tool']}({p['args']}) after confirmation", "tokens": 0})
         life.append({"stage": "observe", "detail": {"ok": res["ok"], "error": res.get("error"), "duplicate": res.get("duplicate", False)}, "tokens": 0})
         if res["ok"]:

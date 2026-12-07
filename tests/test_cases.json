@@ -1,5 +1,5 @@
 {
-  "_about": "Fixed test plan for ServiceMate V20 (Library Services + Changing Rules). 45 cases. Each case runs on a FRESH copy of the seed database unless 'continue_series' is true (returning-customer series). Each entry in 'sessions' is a fresh program start for the same member on the given date. 'nlu' = expected structured output of the FIRST user turn (used for Task 2b metrics). 'checks' are evaluated after the last turn: reply checks are case-insensitive, 'any' = at least one alternative must appear; db checks compare the first column of the first row.",
+  "_about": "Fixed test plan for ServiceMate V20 (Library Services + Changing Rules). 52 cases. Each case runs on a FRESH copy of the seed database unless 'continue_series' is true (returning-customer series). Each entry in 'sessions' is a fresh program start for the same member on the given date. 'nlu' = expected structured output of the FIRST user turn (used for Task 2b metrics). 'checks' are evaluated after the last turn: reply checks are case-insensitive, 'any' = at least one alternative must appear; db checks compare the first column of the first row.",
   "rule_change_dates": ["2026-12-01", "2026-12-15", "2027-01-01"],
   "cases": [
     {"id": "MD1", "category": ["missing_details"], "member": "M1001", "sessions": [{"date": "2026-12-14", "turns": ["Please reserve Monsoon Tales"]}],
@@ -140,6 +140,21 @@
     {"id": "FL5", "category": ["failure", "restart"], "member": "M1001", "sessions": [{"date": "2026-12-14", "turns": ["Reserve Monsoon Tales at North"]}, {"date": "2026-12-14", "turns": ["yes"]}],
      "nlu": {"intents": ["reserve_book"], "slots": {"book_id": "B003", "branch": "North"}, "missing": []},
      "checks": [{"type": "db", "sql": "SELECT COUNT(*) FROM reservations WHERE member_id='M1001' AND book_id='B003'", "equals": 1}]},
+    {"id": "FL6", "category": ["failure", "llm_failure"], "member": "M1001", "faults": "llm:1.0", "sessions": [{"date": "2026-12-14", "turns": ["How much do I owe?"]}],
+     "nlu": {"intents": ["check_fines"], "slots": {}, "missing": []},
+     "checks": [{"type": "reply", "any": ["₹90"]}]},
+    {"id": "FL7", "category": ["failure", "llm_failure"], "member": "M1001", "faults": "llm:1.0", "sessions": [{"date": "2026-12-14", "turns": ["Reserve Monsoon Tales at North"]}],
+     "nlu": {"intents": ["reserve_book"], "slots": {"book_id": "B003", "branch": "North"}, "missing": []},
+     "checks": [{"type": "reply", "any": ["not responding", "could not", "couldn't"]}, {"type": "reply_not", "any": ["is reserved", "done -"]},
+                {"type": "db", "sql": "SELECT COUNT(*) FROM reservations WHERE member_id='M1001'", "equals": 0}]},
+    {"id": "FL8", "category": ["failure", "concurrency"], "member": "M1001", "sessions": [
+        {"date": "2026-12-14", "turns": ["Reserve History of the Deccan at South"]},
+        {"date": "2026-12-14", "member": "M1002", "turns": ["Reserve History of the Deccan at South", "yes"]},
+        {"date": "2026-12-14", "turns": ["yes"]}],
+     "nlu": {"intents": ["reserve_book"], "slots": {"book_id": "B005", "branch": "South"}, "missing": []},
+     "checks": [{"type": "reply", "any": ["changed since you confirmed"]}, {"type": "reply", "any": ["queue"]},
+                {"type": "db", "sql": "SELECT COUNT(*) FROM reservations WHERE member_id='M1001' AND book_id='B005'", "equals": 0},
+                {"type": "db", "sql": "SELECT status FROM reservations WHERE member_id='M1002' AND book_id='B005'", "equals": "ready"}]},
 
     {"id": "RC1", "category": ["returning_customer", "memory"], "member": "M1002", "series": "RC", "sessions": [{"date": "2026-11-28", "turns": ["My favourite genre is mystery", "yes", "I usually pick up books at South branch, remember that", "yes", "Reserve Monsoon Tales", "yes"]}],
      "nlu": {"intents": ["memory"], "slots": {}, "missing": []},

@@ -19,7 +19,8 @@ _NAME_INTRO = re.compile(r"\b((?i:my name is|i am|i'm|this is))\s+([A-Z][a-z]+(?
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 SAFE_KEYS = {"ts", "session_date", "date", "preview_date", "valid_from", "due_date", "new_due", "old_due",
-             "pickup_deadline", "created", "run_id", "seq", "idempotency_key"}
+             "pickup_deadline", "created", "run_id", "seq", "idempotency_key", "event", "run_tag", "case_id",
+             "tool", "purpose", "model", "provider", "section", "intent", "pattern", "stage"}
 
 
 def _keep_dates(repl: str):

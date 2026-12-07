@@ -216,22 +216,31 @@ class ReactAgent:
         return res
 
     def run(self, intent: str, slots: dict, session_date: str, system_prompt: str = "",
-            history_text: str = "") -> ReactOutcome:
+            history_text: str = "", prompt_builder=None) -> ReactOutcome:
+        """prompt_builder(instructions, tools_lines, scratch_lines) -> messages.
+        When given (normal use from agent.py), every step's FULL prompt - including the
+        tool definitions and the scratchpad - is fitted into the token budget (Task 4e)."""
         steps: list[dict] = []
         failed_calls: set[str] = set()
         consecutive_err, bad_outputs, repeats = 0, 0, 0
         tools = INTENT_TOOLS.get(intent, list(TOOL_SPECS))
+        tools_text = tool_schema_text(tools)
         for step in range(1, self.s.react_max_steps + 1):
-            scratch = "\n".join(
+            scratch_lines = [
                 f"Step {s['step']}: thought={s['thought']} | action={s['action']}({json.dumps(s['input'])}) | observation={json.dumps(s['obs'])[:400]}"
-                for s in steps) or "(none yet)"
-            prompt = render(self.template, session_date=session_date, goal=GOALS.get(intent, intent),
-                            slots=json.dumps(slots), tools=tool_schema_text(tools), max_steps=self.s.react_max_steps,
-                            scratchpad=scratch)
-            msgs = [{"role": "system", "content": system_prompt}] if system_prompt else []
-            if history_text:
-                msgs.append({"role": "system", "content": "Recent conversation:\n" + history_text})
-            msgs.append({"role": "user", "content": prompt})
+                for s in steps]
+            if prompt_builder is not None:
+                instructions = render(self.template, session_date=session_date, goal=GOALS.get(intent, intent),
+                                      slots=json.dumps(slots), max_steps=self.s.react_max_steps)
+                msgs = prompt_builder(instructions, tools_text.splitlines(), scratch_lines)
+            else:
+                prompt = render(self.template, session_date=session_date, goal=GOALS.get(intent, intent),
+                                slots=json.dumps(slots), tools=tools_text, max_steps=self.s.react_max_steps,
+                                scratchpad="\n".join(scratch_lines) or "(none yet)")
+                msgs = [{"role": "system", "content": system_prompt}] if system_prompt else []
+                if history_text:
+                    msgs.append({"role": "system", "content": "Recent conversation:\n" + history_text})
+                msgs.append({"role": "user", "content": prompt})
             meta = {"kind": "react", "intent": intent, "slots": slots, "observations": steps, "session_date": session_date}
             r = self.llm.chat(msgs, purpose="react_step", temperature=self.s.temp_react,
                               max_tokens=self.s.max_tokens_react, json_mode=True, meta=meta)
@@ -242,6 +251,10 @@ class ReactAgent:
             except Exception:
                 bad_outputs += 1
                 if bad_outputs >= 2:
+                    if not r.ok:   # the model endpoint itself failed - say so, do not blame the member's wording
+                        return ReactOutcome("failed", "Sorry - my planning service is not responding right now, so I could not "
+                                            "complete this request. Nothing on your account was changed. Please try again shortly.",
+                                            steps=steps, stop_reason="S6_llm_unavailable")
                     return ReactOutcome("failed", "Sorry, I ran into a problem planning that request. Nothing was changed - could you rephrase?",
                                         steps=steps, stop_reason="S6_bad_output")
                 continue
@@ -276,7 +289,7 @@ class ReactAgent:
                                 error=obs_full.get("error"), thought=out.get("thought", "")[:200])
             if obs_full["ok"] and action in MUTATING and obs_full.get("needs_confirmation"):
                 pending = {"tool": action, "args": obs_full["args"], "description": obs_full["message"],
-                           "idempotency_key": obs_full["idempotency_key"], "preview_date": session_date,
+                           "idempotency_key": obs_full["idempotency_key"], "preview_date": session_date, "plan": obs_full["data"],
                            "citations": obs_full.get("citations", [])}
                 return ReactOutcome("needs_confirmation", responder.confirm_question(obs_full["message"]),
                                     pending=pending, steps=steps, last_result=obs_full, stop_reason="S2_preview_change")
@@ -327,7 +340,8 @@ class BaselineAgent:
         self.template = load_prompt("baseline_plan_prompt.txt")
         llm.mock_handlers["baseline_plan"] = scripted_plan
 
-    def run(self, intent: str, slots: dict, session_date: str, system_prompt: str = "", history_text: str = "") -> ReactOutcome:
+    def run(self, intent: str, slots: dict, session_date: str, system_prompt: str = "", history_text: str = "",
+            prompt_builder=None) -> ReactOutcome:
         tools = INTENT_TOOLS.get(intent, list(TOOL_SPECS))
         prompt = render(self.template, tools=tool_schema_text(tools), goal=GOALS.get(intent, intent), slots=json.dumps(slots))
         r = self.llm.chat([{"role": "user", "content": prompt}], purpose="baseline_plan", temperature=self.s.temp_react,
@@ -362,7 +376,7 @@ class BaselineAgent:
                     vars_.setdefault("outstanding", d["outstanding"])
             if res.get("needs_confirmation"):
                 pending = {"tool": p["action"], "args": res["args"], "description": res["message"],
-                           "idempotency_key": res["idempotency_key"], "preview_date": session_date,
+                           "idempotency_key": res["idempotency_key"], "preview_date": session_date, "plan": res["data"],
                            "citations": res.get("citations", [])}
                 return ReactOutcome("needs_confirmation", responder.confirm_question(res["message"]), pending=pending,
                                     steps=steps, last_result=res, stop_reason="preview_change")

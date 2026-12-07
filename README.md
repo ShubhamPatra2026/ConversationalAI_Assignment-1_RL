@@ -67,7 +67,7 @@ servicemate/
   llm.py                     OpenAI-compatible client + offline MockLLM, usage/cost logging
   logger.py, privacy.py      JSONL log with PII redaction
   prompts/                   system_prompt_v1.txt, system_prompt_v2.txt, nlu_zero_shot.txt, nlu_few_shot.txt, react_prompt.txt …
-tests/test_cases.json        Fixed test plan: 49 cases (see docs/REPORT_GUIDE.md for coverage)
+tests/test_cases.json        Fixed test plan: 52 cases (see docs/REPORT_GUIDE.md for coverage)
 tests/test_*.py              Unit tests (pytest)
 eval/run_tests.py            Runs the test plan; A/B flags for every experiment
 eval/compare_stm.py | compare_ltm.py | compare_budget.py     Tasks 4b, 4c, 4e
@@ -93,10 +93,14 @@ docs/REPORT_GUIDE.md         Task → evidence → command map, rubric, coverage
 Write tools run in two phases: `ToolExecutor.call()` **previews** (all checks, nothing
 written) → the member sees exactly what will happen (including any fee valid today)
 → only after **yes** `execute_change()` re-validates inside a DB transaction and
-applies. A hash of *(member, tool, arguments, session date)* is stored in the
-`idempotency` table, so a repeated "yes", a double click or a crash-and-retry
-returns the earlier result instead of changing data twice. The member id is
-never taken from the model; any `member_id` argument is dropped.
+applies. Each preview gets a request id; a hash of *(member, tool, arguments,
+session date, request id)* is stored in the `idempotency` table, so a repeated
+"yes", a double click or a crash-and-retry of the **same request** returns the
+earlier result instead of changing data twice, while a genuinely **new** request
+with the same arguments (a second ₹20 payment) is allowed. If the details change
+between the preview and the "yes" (another member took the last copy, a fee
+changed), nothing is applied and the member is asked again (`CHANGED_SINCE_PREVIEW`,
+test FL8). The member id is never taken from the model; any `member_id` argument is dropped.
 
 ### ReAct loop (Task 3b) – stopping rules
 S1 final answer · S2 a change was previewed (stop and ask) · S3 max 6 steps ·
@@ -148,16 +152,32 @@ long-term memories → summary → oldest history turns. Compared with FIFO in
 apply-phase tool result, or quote a ₹ amount / number of days that is not in the
 tool facts or today's rules (catches out-of-date rule values). Failing replies are
 replaced with the template built from the same facts; every decision is logged.
+To **measure its effect**, run the ablation `python eval/run_tests.py --tag noguard --no-guard`
+(or the sidebar toggle / `SM_GUARD=0`): the guard still checks and logs
+`disabled_would_replace`, but lets the reply through. Compare with `final_react`.
+
+### Reliability: model endpoint failures are never silent
+At session start the model endpoint is checked once (`LLMClient.health_check`).
+A bad key, model id or URL is shown as a red banner in the app, a warning in the
+terminal chat, and makes `eval/run_tests.py` stop (unless `--allow-llm-errors`).
+Every turn whose model call failed carries a warning, the NLU source is logged as
+`rule_fallback_llm_error`, and `turn_end` logs `llm_errors`. Client errors such as
+401/400 are not retried; only 429/5xx/timeouts are. Test with `SM_FAULTS=llm:1.0`
+(cases FL6, FL7).
 
 ## 5. Tests and experiments
 
 ```bash
-python -m pytest -q tests                         # unit tests (20)
-python eval/run_tests.py --tag my_run             # 49 end-to-end cases → results/my_run_summary.json
+python -m pytest -q tests                         # unit tests (30, incl. regression tests for the 8 fixed defects)
+python eval/run_tests.py --tag my_run             # 52 end-to-end cases → results/my_run_summary.json
 ./scripts/run_all_experiments.sh                  # all report experiments, one log
 python eval/report_from_log.py --cost --before nofast --after final_react
 ```
 Free API tiers have per-minute token limits: use `--sleep 2` and/or `--cases MS1 MS2 …`.
+`tests/test_defect_fixes.py` holds one regression test per defect fixed after the gap
+review (forget residue, log leak, budget accounting, false duplicate, silent model
+failure, missing failure cases, guard ablation). Open items that are not code fixes
+are listed in `docs/ServiceMate_V20_Open_Issues.pdf`.
 
 **Reproducibility:** model id, temperatures, prompt version, budget, memory
 settings, fault injection and seed are written in the `session_start` / `run_start`
