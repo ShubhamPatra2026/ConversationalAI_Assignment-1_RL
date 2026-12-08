@@ -57,9 +57,12 @@ nano .env        # or any editor
 * **No internet on the VDI?** keep `SM_PROVIDER=mock` – the whole app, tests and
   demo work offline (deterministic stand-in model; see README for what it is).
 * **Internet allowed:** set `SM_PROVIDER=openai_compat` plus `SM_BASE_URL`,
-  `SM_MODEL`, `SM_API_KEY` (e.g. Groq free tier).
-* **Ollama installed on the VDI:** `ollama pull qwen2.5:3b`, then
-  `SM_BASE_URL=http://localhost:11434/v1`, `SM_MODEL=qwen2.5:3b`, `SM_API_KEY=` (empty).
+  `SM_MODEL`, `SM_API_KEY` – e.g. the free Google AI Studio key:
+  `SM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `SM_MODEL=gemma-4-26b-a4b-it`.
+* **Local model, no key (Ollama on the VDI):** `./scripts/local_llm.sh` (or `./scripts/local_llm.sh qwen2.5:1.5b`
+  on a small VDI) downloads the model once and creates `servicemate-local`; then start the app with
+  `./run_app_local.sh` instead of `./run_app.sh`. Needs ~4 GB free RAM and ~2 GB disk; without a GPU a
+  model call takes roughly 10–30 s. If Ollama cannot be installed (no sudo / no internet), use the mock.
 
 ## 6. Run the app
 ```bash

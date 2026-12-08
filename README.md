@@ -44,9 +44,23 @@ press **▶ Start session**. Shortcut scripts: `run_app.sh` (Linux/macOS/VDI) an
 | `.env` | Use |
 |---|---|
 | `SM_PROVIDER=mock` (default) | Offline, no key. A **deterministic rule-based stand-in** with the same interfaces (NLU JSON, ReAct steps). Good for demos, tests and locked-down machines. It is not an LLM – report LLM results from a real provider. |
-| `SM_PROVIDER=openai_compat` + `SM_BASE_URL`, `SM_MODEL`, `SM_API_KEY` | Any OpenAI-compatible server: Groq (`https://api.groq.com/openai/v1`, `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`), OpenAI, Gemini's OpenAI endpoint, OpenRouter, **Ollama** (`http://localhost:11434/v1`, e.g. `qwen2.5:3b`). |
+| `SM_PROVIDER=openai_compat` + `SM_BASE_URL`, `SM_MODEL`, `SM_API_KEY` | Any OpenAI-compatible server: **Google AI Studio free tier** (`https://generativelanguage.googleapis.com/v1beta/openai`, `gemma-4-26b-a4b-it`, `gemini-3.5-flash-lite`), Groq (`https://api.groq.com/openai/v1`, `openai/gpt-oss-20b`), OpenAI, OpenRouter, **Ollama** (`http://localhost:11434/v1`, e.g. `qwen2.5:3b` – see *Local model* below). |
 
 You can also switch provider/model in the sidebar (the key typed there stays in memory only).
+
+### Local model (offline, no API key) – laptop or BITS VDI
+ServiceMate can run on an open-weight model on your own machine through **Ollama** (free, offline once
+downloaded). Set it up once, then start the app on it – `.env` is not changed:
+```bash
+./scripts/local_llm.sh            # Linux / VDI / macOS     (Windows: scripts\local_llm.bat)
+./run_app_local.sh                # app on the local model  (Windows: run_app_local.bat)
+python eval/run_tests.py --tag local_qwen --cases MS1 CR2 MA2   # optional: a few cases on the local model
+```
+The script downloads `qwen2.5:3b` (~2 GB; `qwen2.5:1.5b` for a weak VDI) and creates `servicemate-local`
+with an 8k context window (Ollama's default window is smaller than ServiceMate's prompts).
+On a laptop / VDI without a GPU expect roughly 10–30 s per model call, so the local model is meant for
+the **app, the demo video and offline work**; the report experiments use the Google AI Studio models
+above. If Ollama cannot be installed on the VDI, keep `SM_PROVIDER=mock` there (see the VDI guide).
 
 ## 3. What is where
 
@@ -66,14 +80,20 @@ servicemate/
   responder.py               Deterministic reply templates
   llm.py                     OpenAI-compatible client + offline MockLLM, usage/cost logging
   logger.py, privacy.py      JSONL log with PII redaction
+  repro.py                   Python / OS / package versions + git commit, logged at every run start
   prompts/                   system_prompt_v1.txt, system_prompt_v2.txt, nlu_zero_shot.txt, nlu_few_shot.txt, react_prompt.txt …
 tests/test_cases.json        Fixed test plan: 52 cases (see docs/REPORT_GUIDE.md for coverage)
 tests/test_*.py              Unit tests (pytest)
-eval/run_tests.py            Runs the test plan; A/B flags for every experiment
+eval/run_tests.py            Runs the test plan; A/B flags for every experiment, --repeat, --isolate-sessions
+eval/metrics.py              Metric definitions shared by run_tests.py and report_from_log.py
 eval/compare_stm.py | compare_ltm.py | compare_budget.py     Tasks 4b, 4c, 4e
-eval/report_from_log.py      All report numbers + monthly cost FROM THE LOG
+eval/report_from_log.py      All report numbers + monthly cost FROM THE LOG (--compare, --state, --checks, --evals)
+eval/sample_replies.py       Task 7a: seeded reply sample → two rating sheets → means + rater agreement
 scripts/lifecycle_demo.py    Task 1d    scripts/restart_demo.py  Task 3d    scripts/cli_chat.py  terminal chat
-scripts/run_all_experiments.sh  every experiment in order
+scripts/returning_customer_demo.py   Task 4c: RC1–RC4, each session its own process, memory printed between
+scripts/run_all_experiments.sh  every experiment in order (final runs)
+scripts/finalize_submission.sh  commit the unedited log + results, create the assignment-1 tag
+scripts/local_llm.sh | .bat  set up the local Ollama model;  run_app_local.sh | .bat  start the app on it
 docs/architecture.md         Architecture diagram (Mermaid) + design choices
 docs/REPORT_GUIDE.md         Task → evidence → command map, rubric, coverage table
 ```
@@ -168,13 +188,31 @@ Every turn whose model call failed carries a warning, the NLU source is logged a
 ## 5. Tests and experiments
 
 ```bash
-python -m pytest -q tests                         # unit tests (34, incl. regression tests for the fixed defects and OI-01..03)
+python -m pytest -q tests                         # unit tests (44, incl. regression tests for the fixed defects and OI-01..11)
 python eval/run_tests.py --tag my_run             # 52 end-to-end cases → results/my_run_summary.json
-./scripts/run_all_experiments.sh                  # all report experiments, one log
+python eval/run_tests.py --tag my_run --isolate-sessions   # every session = a separate program start (Task 4c)
+MODEL_B=gemini-3.5-flash-lite ./scripts/run_all_experiments.sh   # all report experiments, one log
 python eval/report_from_log.py --cost --before nofast --after final_react
 python eval/report_from_log.py --tags final_react --checks changing_rules   # expected vs actual, every check (Task 6)
 python eval/report_from_log.py --evals            # memory / budget comparisons, from the log (Task 4)
+python eval/report_from_log.py --compare final_react model_b                # side by side (Tasks 2a, 3c, 5a, 5b, 6)
+python eval/report_from_log.py --tags final_react --state MD6 MA4           # state change per turn (Task 4a)
+python eval/sample_replies.py sample --tag final_react                      # rating sheets for two raters (Task 7a)
 ```
+
+| Flag of `eval/run_tests.py` | Use |
+|---|---|
+| `--prompt v1/v2`, `--nlu zero_shot/few_shot`, `--agent react/baseline`, `--model` | A/B experiments (Tasks 2a, 2b, 3c, 5a) |
+| `--temp-nlu`, `--temp-react`, `--temp-respond`, `--max-tokens-nlu/-react/-respond` | generation settings per kind of turn (Task 2d) |
+| `--repeat N` | every case N times (full or `--nlu-only` runs); the summary adds `consistency`: % cases with identical NLU frame / outcome in every repeat, latency spread |
+| `--no-fast-path`, `--no-guard` | optimisation and own-improvement ablations; together they unmask the system prompt for the v1/v2 comparison |
+| `--isolate-sessions` | each session runs in its own Python process (a real restart), same log and run_id |
+| `--cases ID…`, `--categories CAT…`, `--sleep S` | subsets and free-tier rate limits |
+
+**NLU metrics (Task 2b):** intent accuracy, slot **precision**, recall and F1 (a wrong or extra
+detail lowers precision; `title` is not scored separately when the `book_id` is there, as it is
+only its display name), missing-detail accuracy and exact-frame accuracy, each for all, hard
+(missing details, several asks) and easy cases. Definitions: `eval/metrics.py`.
 Free API tiers have per-minute token limits: use `--sleep 2` and/or `--cases MS1 MS2 …`.
 **Every report number comes from the log:** NLU metrics (overall / hard / easy) are recomputed from
 `case_result` and `nlu_case` events, expected-vs-actual of every check is in `case_result`, and the
@@ -186,14 +224,42 @@ review (forget residue, log leak, budget accounting, false duplicate, silent mod
 failure, missing failure cases, guard ablation). Open items that are not code fixes
 are listed in `docs/ServiceMate_V20_Open_Issues.pdf`.
 
-**Reproducibility:** model id, temperatures, prompt version, budget, memory
-settings, fault injection and seed are written in the `session_start` / `run_start`
-log events; the database is reset from the seed for every case; dates come from
-the session date, never the wall clock. Library versions: `pip freeze > results/pip_freeze.txt`.
+**Reproducibility:** model id, provider, endpoint, temperatures, max tokens, prompt version,
+budget, memory settings, fault injection and seed are written in the `run_start` and
+`session_start` log events, together with `env`: Python version, OS, versions of streamlit /
+pandas / requests / python-dotenv / pytest / tiktoken and the git commit (`git_dirty` = uncommitted
+changes). The database is reset from the seed for every case; dates come from the session date,
+never the wall clock. `scripts/run_all_experiments.sh` writes `requirements-lock.txt`
+(`pip freeze` of the environment that produced the numbers); `requirements.txt` keeps ranges.
 
-**Final log:** `scripts/run_all_experiments.sh` archives any old log first, so
-`logs/servicemate_log.jsonl` holds only the final runs. Commit it unedited:
-`git add -f logs/servicemate_log.jsonl`.
+| Model used | Provider / endpoint | Quantisation |
+|---|---|---|
+| `gemma-4-26b-a4b-it` (model A) | Gemini API free tier, `https://generativelanguage.googleapis.com/v1beta/openai` | served by Google (open weights; serving precision not published) |
+| `gemini-3.5-flash-lite` (model B) | Gemini API free tier, same endpoint | proprietary, served by Google |
+| `qwen2.5:3b` (optional local, VDI / offline demo) | Ollama, `http://localhost:11434/v1` | Ollama default tag – check with `ollama show qwen2.5:3b` |
+
+Both API models are used on Google AI Studio's **free tier** (API key from aistudio.google.com, no card).
+Gemma 4 has no paid tier, so its logged cost is 0 and the monthly cost (Task 5c) prices the measured
+tokens at Flash-Lite's paid rate (`PRICE_MODEL`, `servicemate/config.py` `PRICES_PER_M`). Free-tier
+limits are per project and change without notice: check them at aistudio.google.com/rate-limit.
+Gemma 4 writes its thinking as `<thought>…</thought>` before the answer; `llm.py` removes it and logs
+its size as `reasoning_tokens`. The free endpoint often answers *503 high demand*; the client retries
+(5xx back-off) and an evaluation run stops cleanly if a daily quota is used up – rerun with `RESUME=1`.
+Earlier Groq models (`llama-3.1-8b-instant`, `llama-3.3-70b-versatile`) are no longer available to the
+project's key; gpt-oss support (tool-call recovery, reasoning tokens) is kept in `llm.py`.
+
+### Final runs and submission (OI-12 … OI-18)
+1. Commit all code first – a code change after the final runs means running them again.
+2. Put the real model in `.env`; start the app once – the health check must not show the red banner.
+3. `MODEL_B=gemini-3.5-flash-lite ./scripts/run_all_experiments.sh` (Git Bash on Windows / VDI). If it is
+   interrupted (network, quota, laptop asleep), run it again with `RESUME=1` in front: finished steps are skipped.
+   It archives any old log, so `logs/servicemate_log.jsonl` holds only the final runs, and ends with a
+   check that no model call failed outside FL6/FL7. Console evidence is kept in `results/*_output.txt`.
+4. Two members fill in `results/quality_sheet_final_react_rater{A,B}.csv` independently, then
+   `python eval/sample_replies.py score results/quality_sheet_final_react_raterA.csv results/quality_sheet_final_react_raterB.csv`.
+5. `./scripts/finalize_submission.sh` – adds the unedited log, `requirements-lock.txt` and `results/`
+   (`git add -f`), records the log's SHA-256 in `results/log_sha256.txt`, commits and creates the
+   annotated tag `assignment-1`. It prints the push commands; never open or edit the log before this.
 
 ## 6. Submission checklist
 - [ ] Variant calculation + all four BITS IDs on page 1 of report.pdf; GitHub + video links on page 1

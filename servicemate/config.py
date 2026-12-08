@@ -39,6 +39,16 @@ def _env(name: str, default: str) -> str:
 # ---------------------------------------------------------------------------
 PRICES_PER_M = {
     # model id                      (input, output)
+    # Final runs: Gemini API free tier (aistudio.google.com key, no card). Gemma 4 is free only (no paid
+    # tier on the Gemini API), so its logged cost is 0; Task 5c prices the measured tokens at the paid
+    # Flash-Lite rate instead (ai.google.dev pricing, checked 2026-12-08).
+    "gemma-4-26b-a4b-it": (0.0, 0.0),            # Gemini API free tier (model A)
+    "gemma-4-31b-it": (0.0, 0.0),                # Gemini API free tier
+    "gemini-3.5-flash-lite": (0.30, 2.50),       # Gemini API paid tier price; free tier used for model B
+    # Llama models below are no longer available to the project's Groq key; gpt-oss kept for reference.
+    # gpt-oss prices: Groq model pages, console.groq.com/docs/model/openai/gpt-oss-{20b,120b}, checked 2026-12-07
+    "openai/gpt-oss-20b": (0.17, 0.36),          # Groq (reasoning model; reasoning tokens are billed as output)
+    "openai/gpt-oss-120b": (0.33, 0.71),         # Groq
     "llama-3.1-8b-instant": (0.05, 0.08),        # Groq
     "llama-3.3-70b-versatile": (0.59, 0.79),     # Groq
     "gpt-4o-mini": (0.15, 0.60),                 # OpenAI
@@ -63,6 +73,8 @@ class Settings:
     max_tokens_nlu: int = int(_env("SM_MAXTOK_NLU", "300"))
     max_tokens_react: int = int(_env("SM_MAXTOK_REACT", "250"))
     max_tokens_respond: int = int(_env("SM_MAXTOK_RESPOND", "220"))
+    # reasoning models only (gpt-oss): "" = provider default (medium) | low | medium | high
+    reasoning_effort: str = _env("SM_REASONING_EFFORT", "")
 
     # ---- Prompting ---------------------------------------------------------
     system_prompt_version: str = _env("SM_PROMPT_VERSION", "v2")   # v1 | v2
@@ -93,6 +105,9 @@ class Settings:
 
     # ---- Reliability: check the model endpoint at session start -----------------
     llm_health_check: bool = _env("SM_LLM_HEALTH_CHECK", "1") == "1"
+    # evaluation runs stop when the provider's DAILY quota is used up (instead of continuing on
+    # fallbacks); the interactive app keeps the old behaviour (failed call -> template / rule fallback)
+    stop_on_daily_limit: bool = _env("SM_STOP_ON_DAILY_LIMIT", "0") == "1"
 
     # ---- Fault injection for failure tests (Task 3d) ---------------------------
     # e.g. "check_availability:1.0,reserve_book:0.0" = probability of failure

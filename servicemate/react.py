@@ -246,6 +246,11 @@ class ReactAgent:
                               max_tokens=self.s.max_tokens_react, json_mode=True, meta=meta)
             try:
                 out = extract_json(r.text)
+                if isinstance(out, list) and len(out) == 1 and isinstance(out[0], dict):
+                    # repair: one step wrapped in a JSON list (seen with Gemma 4) - Task 2c recovery
+                    out = out[0]
+                    if self.logger:
+                        self.logger.log("react_repair", repair="unwrapped_single_item_list")
                 assert isinstance(out, dict)
                 bad_outputs = 0
             except Exception:
@@ -348,7 +353,12 @@ class BaselineAgent:
                           max_tokens=self.s.max_tokens_react, json_mode=True,
                           meta={"kind": "baseline_plan", "intent": intent, "slots": slots})
         try:
-            plan = extract_json(r.text)["plan"]
+            parsed = extract_json(r.text)
+            if isinstance(parsed, list) and len(parsed) == 1 and isinstance(parsed[0], dict) and "plan" in parsed[0]:
+                parsed = parsed[0]                       # same single-item-list repair as the ReAct loop
+                if self.logger:
+                    self.logger.log("react_repair", repair="unwrapped_single_item_list", purpose="baseline_plan")
+            plan = parsed["plan"]
         except Exception:
             return ReactOutcome("failed", "Sorry, I couldn't plan that. Nothing was changed.", stop_reason="bad_plan")
         vars_: dict = {}

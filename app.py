@@ -24,12 +24,27 @@ st.set_page_config(page_title="ServiceMate · City Library", page_icon="📚", l
 
 PRESETS = {
     "Offline mock (no API key)": {"provider": "mock", "base_url": "", "model": "mock-rule-llm"},
-    "Groq (free tier)": {"provider": "openai_compat", "base_url": "https://api.groq.com/openai/v1", "model": "llama-3.1-8b-instant"},
-    "Ollama (local)": {"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": "qwen2.5:3b"},
+    "Google AI Studio free – Gemma 4 26B": {"provider": "openai_compat", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemma-4-26b-a4b-it"},
+    "Google AI Studio free – Gemini 3.5 Flash-Lite": {"provider": "openai_compat", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-3.5-flash-lite"},
+    "Ollama (local, offline / VDI)": {"provider": "openai_compat", "base_url": "http://localhost:11434/v1", "model": os.getenv("SM_OLLAMA_MODEL", "qwen2.5:3b")},
+    "Groq (free tier) – gpt-oss-20b": {"provider": "openai_compat", "base_url": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-20b"},
     "OpenAI": {"provider": "openai_compat", "base_url": "https://api.openai.com/v1", "model": "gpt-4o-mini"},
-    "Google Gemini (OpenAI-compatible)": {"provider": "openai_compat", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-2.0-flash"},
     "Custom OpenAI-compatible": {"provider": "openai_compat", "base_url": os.getenv("SM_BASE_URL", ""), "model": os.getenv("SM_MODEL", "")},
 }
+
+
+def _default_preset() -> int:
+    """Open the app on the model configured in .env."""
+    if os.getenv("SM_PROVIDER", "mock") == "mock":
+        return 0
+    names = list(PRESETS)
+    for i, n in enumerate(names):
+        p = PRESETS[n]
+        if not n.startswith("Custom") and p["model"] == os.getenv("SM_MODEL") and \
+                p["base_url"].rstrip("/") == os.getenv("SM_BASE_URL", "").rstrip("/"):
+            return i
+    return names.index("Custom OpenAI-compatible")
+
 
 ss = st.session_state
 ss.setdefault("sm", None)
@@ -50,7 +65,7 @@ with st.sidebar:
     st.caption("Rule changes: 2026-12-01 (fines, loan period) · 2026-12-15 (renewals, reservation limit, cancel fee) · 2027-01-01 (pickup days, fine block)")
 
     st.subheader("2 · Model")
-    preset_name = st.selectbox("Provider preset", list(PRESETS), index=0 if os.getenv("SM_PROVIDER", "mock") == "mock" else 1)
+    preset_name = st.selectbox("Provider preset", list(PRESETS), index=_default_preset())
     preset = PRESETS[preset_name]
     base_url = st.text_input("Base URL", value=os.getenv("SM_BASE_URL", preset["base_url"]) if preset_name.startswith("Custom") else preset["base_url"],
                              disabled=preset["provider"] == "mock")

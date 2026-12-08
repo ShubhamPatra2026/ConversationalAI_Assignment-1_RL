@@ -30,6 +30,7 @@ from .memory import KEY_LABEL, LongTermMemory, make_stm, restore_stm
 from .nlu import NLU, compute_missing, load_prompt, render
 from .privacy import redact
 from .react import INTENT_TOOLS, BaselineAgent, ReactAgent
+from .repro import env_info
 from .rules import RuleBook
 from .state import ConversationState, StateStore
 from .tokens import TOKENIZER_NAME, count_messages
@@ -106,7 +107,7 @@ class ServiceMate:
                                 case_id=case_id)
         self.logger.log("session_start", resumed=self.resumed, settings=self.s.public_dict(), tokenizer=TOKENIZER_NAME,
                         rules_snapshot=[r.citation for r in self.rules.snapshot(session_date)],
-                        llm_status=self.llm.status)
+                        llm_status=self.llm.status, env=env_info())      # versions + git commit (OI-10)
         self._save()
 
     # ================================================================ helpers
@@ -117,6 +118,17 @@ class ServiceMate:
     @property
     def session_date(self):
         return self.st.session_date
+
+    def state_view(self) -> dict:
+        """The parts of the conversation state that drive the dialogue (Task 4a / OI-09).
+        Only the KEY of a pending memory is shown, never its value."""
+        st, at, pa = self.st, self.st.active_task or {}, self.st.pending_action or {}
+        return {"slots": dict(st.slots),
+                "task_intent": at.get("intent"), "task_status": at.get("status"),
+                "task_missing": at.get("missing") if at.get("status") == "collecting_slots" else None,
+                "pending_action": pa.get("tool"),
+                "pending_memory": (st.pending_memory or {}).get("key"),
+                "queued_intents": [q.get("intent") for q in st.queued_intents]}
 
     def _save(self):
         self.st.stm = self.stm.to_dict()
@@ -264,6 +276,7 @@ class ServiceMate:
         st = self.st
         st.turn += 1
         call_mark = len(self.llm.calls)
+        state_before = self.state_view()
         life: list[dict] = []
         known = dict(st.slots)
         if st.active_task and st.active_task.get("status") == "collecting_slots":
@@ -372,6 +385,11 @@ class ServiceMate:
             last = next((c["error"] for c in reversed(self.llm.calls) if not c["ok"]), None)
             warnings.append(f"{llm_errors} model call(s) failed this turn ({last}); the rule-based fallback "
                             "or a template was used instead. Results from this turn are NOT model results.")
+        # turn-by-turn record of how the state changed (OI-09); values are redacted by the logger
+        state_after = self.state_view()
+        changed = {k: {"before": state_before[k], "after": state_after[k]} for k in state_after
+                   if state_before[k] != state_after[k]}
+        self.logger.log("state_change", turn=st.turn, changed=changed, state=state_after)
         self.logger.log("turn_end", turn=st.turn, reply=redact(reply, mem_terms + list(st.memory_cache.values())),
                         nlu_source=frame.get("nlu_source"), intents=[i["intent"] for i in frame["intents"]],
                         llm_calls=tok["calls"], prompt_tokens=tok["prompt"], completion_tokens=tok["completion"],

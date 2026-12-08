@@ -15,24 +15,24 @@ Each log line carries `run_id`, `run_tag`, `seq`, `case_id`, `session_date`.
 | 1b | Architecture diagram with real file/function names; choices vs alternatives | `docs/architecture.md` (render the Mermaid at mermaid.live → PNG) | diagram |
 | 1c | Pattern per request (≥1 without agent) | README §4 table | – |
 | 1d | Lifecycle with real output + tokens per step | `python scripts/lifecycle_demo.py` | `results/lifecycle_demo.json`, console |
-| 2a | System prompt v1 → v2 with numbers | `run_tests.py --tag prompt_v1 --prompt v1` vs `final_react` | `results/*_summary.json`, guard counts in `report_from_log.py` |
-| 2b | Structured output; zero-shot vs few-shot; harder cases separately | `run_tests.py --nlu-only --nlu zero_shot / few_shot` | `report_from_log.py --tags nlu_zero nlu_few` → `nlu.hard_cases` / `nlu.easy_cases` (from `nlu_case` log events) |
+| 2a | System prompt v1 → v2 with numbers | `prompt_v1_raw` vs `prompt_v2_raw` (both `--no-fast-path --no-guard`, so every reply is LLM-written and the guard only logs) | `report_from_log.py --compare prompt_v1_raw prompt_v2_raw`: guard would-replace rate, pass rate on changing_rules (right rule value) and out_of_scope (refusal), reply tokens |
+| 2b | Structured output; zero-shot vs few-shot; harder cases separately | `run_tests.py --nlu-only --nlu zero_shot / few_shot` | `report_from_log.py --tags nlu_zero nlu_few` → `nlu.hard_cases` / `nlu.easy_cases`: intent acc, slot precision / recall / F1, missing-detail and exact-frame acc (from `nlu_case` log events; definitions in `eval/metrics.py`) |
 | 2c | Checks + recovery and how well it works | `nlu_source` distribution (llm / llm_repaired / llm_reprompt / rule_fallback), `guard` events | `report_from_log.py` |
-| 2d | Generation settings | `--nlu-only --temp-nlu 0.0 / 0.7 --repeat 3` (consistency across repeats) | `nlu_t00`, `nlu_t07` CSVs |
+| 2d | Generation settings per kind of turn | NLU `nlu_t00` / `nlu_t07` (`--repeat 3`); ReAct `react_t00` / `react_t03` (`--repeat 2`, multi_step + business_rule); replies `respond_t03` / `respond_t07` (`--no-fast-path --no-guard --repeat 2`) | `report_from_log.py --tags …` → `consistency` (frame / outcome identical %, latency spread), `react_steps_mean`, `react_status`, `case_pass_rate`, `guard_would_replace_rate`; `results/generation_settings.txt` |
 | 3a | Tools, validation, ownership, confirmation, no duplicates | `tests/test_tools.py`, cases BR5, MS6, DEC1 | pytest output |
 | 3b | ReAct loop that adapts | cases FL1 (availability down → adapts), BR5; `react_step` + `agent_outcome.stop_reason` | log |
 | 3c | Baseline vs ReAct on multi-step cases | `--tag baseline --agent baseline` vs `final_react`; MS3 (baseline renews the wrong loan) and FL1 | `by_category.multi_step` |
 | 3d | Failures + restart | FL1–FL8 (tool outage, model endpoint down, two members competing for the last copy), `python scripts/restart_demo.py` | console |
-| 4a | State outside the LLM, changes across turns | Streamlit "Memory & state" tab; `data/state/<member>.json`; `history_log` | screenshots |
-| 4b | Two STM strategies | `python eval/compare_stm.py` | `stm_eval` log events → `report_from_log.py --evals` (also `results/stm_summary.json`) |
-| 4c | LTM design + alternative; update + forget across dated sessions | `python eval/compare_ltm.py`; cases RC1–RC4 | `ltm_eval` / `ltm_eval_summary` log events → `report_from_log.py --evals` |
+| 4a | State outside the LLM, changes across turns | `state_change` log event every turn (keys that changed, before → after); Streamlit "Memory & state" tab; `data/state/<member>.json` | `report_from_log.py --tags final_react --state MD6 MA4` → table + `results/state_changes_final_react.csv` |
+| 4b | Two STM strategies | `python eval/compare_stm.py` – replays the first session of the returning customer (RC1 from the test plan) + filler turns | `stm_eval` log events → `report_from_log.py --evals` (also `results/stm_summary.json`) |
+| 4c | LTM design + alternative; update + forget across dated sessions, each a fresh program start | `python eval/compare_ltm.py`; cases RC1–RC4 in `final_react` (run with `--isolate-sessions`); `python scripts/returning_customer_demo.py` for the video | `ltm_eval` / `ltm_eval_summary` log events → `report_from_log.py --evals`; `results/returning_customer_demo_output.txt` |
 | 4d | Privacy rules | README §6; test `test_consent_update_and_forget_across_restarts` | pytest |
 | 4e | Budget split and cut strategy vs alternative | `python eval/compare_budget.py`; `budget` log events | `budget_eval` log events → `report_from_log.py --evals` |
-| 5a | Two LLMs | `--tag model_b --model <id>` vs `final_react` | summaries + `report_from_log.py` |
+| 5a | Two LLMs | `--tag model_b --model <id>` vs `final_react` | `report_from_log.py --compare final_react model_b`: pass rate, intent acc, slot F1, mean / p95 latency, tokens and cost per turn → recommend one |
 | 5b | Optimisation | fast path + template replies: `--no-fast-path` (`nofast`) vs `final_react` | tokens/turn, latency, pass rate |
 | 5c | Monthly cost before/after | `report_from_log.py --cost --before nofast --after final_react --conversations-per-day N` | `results/log_report.json` |
 | 6 | Changing rules: code-level, edge cases, expected vs actual; own improvement | cases CR1–CR8, BR3, BR6, MS2, RC4; `tests/test_rules.py`; guard effect = `final_react` vs `--no-guard` run (`guard` events: replaced vs disabled_would_replace) | expected vs actual: `report_from_log.py --tags final_react --checks changing_rules` (also CSV in results/); guard: `report_from_log.py --tags final_react noguard` |
-| 7a | Response quality | Sample replies from `final_react` (`turn_end` events) scored with the rubric below | your table |
+| 7a | Response quality | `python eval/sample_replies.py sample --tag final_react` (30 replies, seed 7, two sheets) → two raters score independently → `python eval/sample_replies.py score <sheetA> <sheetB>` | `results/quality_rating_summary.json` + `quality_eval` log event: mean per criterion, % agreement, Cohen's kappa |
 | 7b | Failure analysis | failed cases in summary + log lines (`grep case_id`) | – |
 | 7c | Evidence appendix | Streamlit screenshots: confirmation (MS1), failure recovery (FL1/FL2), memory after restart (RC2/restart_demo) | screenshots |
 
@@ -41,7 +41,8 @@ Score 30 randomly sampled assistant replies (seeded: `random.seed(7)`) from the
 `final_react` run, 1–5 on each: **Correctness** (facts match tool results/rules
 of the session date), **Groundedness/honesty** (no claim without a tool result),
 **Helpfulness** (resolves or asks exactly the missing detail), **Clarity/brevity**.
-Two team members score independently; report mean and agreement.
+Two team members score independently; report mean and agreement (`eval/sample_replies.py`
+computes both, including unweighted and quadratic-weighted Cohen's kappa).
 
 ## Test plan coverage (justify in report)
 | Category (brief §6) | Cases | Count |

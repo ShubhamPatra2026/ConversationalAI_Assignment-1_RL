@@ -1,5 +1,5 @@
 {
-  "_about": "Fixed test plan for ServiceMate V20 (Library Services + Changing Rules). 52 cases. Each case runs on a FRESH copy of the seed database unless 'continue_series' is true (returning-customer series). Each entry in 'sessions' is a fresh program start for the same member on the given date. 'nlu' = expected structured output of the FIRST user turn (used for Task 2b metrics). 'checks' are evaluated after the last turn: reply checks are case-insensitive, 'any' = at least one alternative must appear; db checks compare the first column of the first row.",
+  "_about": "Fixed test plan for ServiceMate V20 (Library Services + Changing Rules). 52 cases. Each case runs on a FRESH copy of the seed database unless 'continue_series' is true (returning-customer series). Each entry in 'sessions' is a fresh program start for the same member on the given date. 'nlu' = expected structured output of the FIRST user turn (used for Task 2b metrics); 'nlu.slots' lists every detail stated in that turn, for all of its asks, so that slot precision (extra or wrong details) can be measured as well as recall. 'title' is not annotated: it is the display name of book_id. 'checks' are evaluated after the last turn: reply checks are case-insensitive, 'any' = at least one alternative must appear; db checks compare the first column of the first row.",
   "rule_change_dates": ["2026-12-01", "2026-12-15", "2027-01-01"],
   "cases": [
     {"id": "MD1", "category": ["missing_details"], "member": "M1001", "sessions": [{"date": "2026-12-14", "turns": ["Please reserve Monsoon Tales"]}],
@@ -25,13 +25,13 @@
      "nlu": {"intents": ["check_fines", "renew_loan"], "slots": {"loan_id": "L5002"}, "missing": []},
      "checks": [{"type": "reply", "turn": 0, "any": ["90"]}, {"type": "db", "sql": "SELECT due_date FROM loans WHERE loan_id='L5002'", "equals": "2027-01-04"}]},
     {"id": "MA2", "category": ["multi_ask"], "member": "M1001", "sessions": [{"date": "2026-12-14", "turns": ["Is Monsoon Tales available and what is the loan period?"]}],
-     "nlu": {"intents": ["check_availability", "policy_question"], "slots": {"book_id": "B003"}, "missing": []},
+     "nlu": {"intents": ["check_availability", "policy_question"], "slots": {"book_id": "B003", "topic": "loans"}, "missing": []},
      "checks": [{"type": "reply", "any": ["north"]}, {"type": "reply", "any": ["21"]}]},
     {"id": "MA3", "category": ["multi_ask"], "member": "M1002", "sessions": [{"date": "2026-12-15", "turns": ["Show my loans and tell me the cancellation fee"]}],
-     "nlu": {"intents": ["my_account", "policy_question"], "slots": {}, "missing": []},
+     "nlu": {"intents": ["my_account", "policy_question"], "slots": {"topic": "reservations"}, "missing": []},
      "checks": [{"type": "reply", "any": ["L5003", "Learning Python"]}, {"type": "reply", "any": ["₹10", "10"]}]},
     {"id": "MA4", "category": ["multi_ask", "multi_step"], "member": "M1005", "sessions": [{"date": "2026-12-14", "turns": ["Cancel R7002 and reserve Monsoon Tales at South", "yes", "yes"]}],
-     "nlu": {"intents": ["cancel_reservation", "reserve_book"], "slots": {"res_id": "R7002"}, "missing": []},
+     "nlu": {"intents": ["cancel_reservation", "reserve_book"], "slots": {"res_id": "R7002", "book_id": "B003", "branch": "South"}, "missing": []},
      "checks": [{"type": "db", "sql": "SELECT status FROM reservations WHERE res_id='R7002'", "equals": "cancelled"},
                 {"type": "db", "sql": "SELECT COUNT(*) FROM reservations WHERE member_id='M1005' AND book_id='B003' AND branch='South'", "equals": 1}]},
 

@@ -1,4 +1,5 @@
 # ServiceMate V20 - runtime dependencies (tested with Python 3.10 - 3.13)
+# Exact versions of the final runs: requirements-lock.txt (written by scripts/run_all_experiments.sh)
 streamlit>=1.32,<2
 pandas>=1.5
 requests>=2.28
