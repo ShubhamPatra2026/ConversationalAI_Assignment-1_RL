@@ -1,0 +1,90 @@
+Model A: gemma-4-26b-a4b-it (openai_compat)   Model B: gemini-3.5-flash-lite   cost priced at: gemini-3.5-flash-lite
+Archived previous log (final log must contain only final runs).
+
+=== pytest: python -m pytest -q tests
+................................F...............                         [100%]
+================================== FAILURES ===================================
+_ test_oi12_daily_limit_stops_eval_runs_and_empty_reasoning_reply_is_a_failure _
+
+    def test_oi12_daily_limit_stops_eval_runs_and_empty_reasoning_reply_is_a_failure():
+        sys.path.insert(0, str(ROOT))
+        import pytest
+        from servicemate.config import get_settings
+        from servicemate.llm import DailyLimitReached, make_client
+        srv = _fake_server({"error": {"message": "Rate limit reached for model `openai/gpt-oss-20b` on tokens per day (TPD): "
+                                                 "Limit 200000, Used 199990"}}, 429)
+        s = get_settings(provider="openai_compat", base_url=f"http://127.0.0.1:{srv.server_port}/v1",
+                         model="openai/gpt-oss-20b", api_key="x")
+>       r = make_client(s).chat([{"role": "user", "content": "hi"}], "t")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_open_issues.py:269: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+servicemate\llm.py:136: in chat
+    resp = self._complete(messages, temperature, max_tokens, json_mode, meta or {})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <servicemate.llm.OpenAICompatClient object at 0x00000152EBF7AFD0>
+messages = [{'role': 'user', 'content': 'hi'}], temperature = 0.0
+max_tokens = 256, json_mode = False, meta = {}
+
+    def _complete(self, messages, temperature, max_tokens, json_mode, meta) -> LLMResponse:
+        headers = {"Content-Type": "application/json"}
+        if self.s.api_key:
+            headers["Authorization"] = f"Bearer {self.s.api_key}"
+        body = {"model": self.model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        if json_mode and self._json_supported:
+            body["response_format"] = {"type": "json_object"}
+        if self.s.reasoning_effort and "gpt-oss" in self.model:
+            body["reasoning_effort"] = self.s.reasoning_effort
+        t0 = time.perf_counter()
+        last_err = None
+        tool_retries = 0
+    
+        def fail(err):
+            return LLMResponse("", count_messages(messages), 0, round((time.perf_counter() - t0) * 1000, 1),
+                               self.model, ok=False, error=err, usage_source="estimated")
+    
+        for attempt in range(10):  # transport-level retry with back-off (429 / 5xx / timeouts only)
+            try:
+                r = requests.post(self.url, headers=headers, json=body, timeout=self.s.request_timeout_s)
+                if r.status_code == 400 and re.search(r"model called a tool|tool_use_failed|Tool choice is none", r.text or "", re.I):
+                    # gpt-oss sometimes wraps its answer to a prompt that LISTS tools in a native function call,
+                    # which the API rejects because no tools are declared. The rejected generation is returned
+                    # in `failed_generation`; its "arguments" are exactly the JSON step the prompt asked for, so
+                    # that text is used as the model's reply (usage is then estimated; marked in the log).
+                    self.tool_call_retries += 1
+                    rec = _recover_failed_generation(r)
+                    if rec is not None:
+                        return LLMResponse(rec, count_messages(messages), count_tokens(rec),
+                                           round((time.perf_counter() - t0) * 1000, 1), self.model,
+                                           usage_source="estimated", finish_reason="recovered_tool_call")
+                    if tool_retries < 2:                       # nothing usable: ask again, without tools
+                        tool_retries += 1
+                        body["messages"] = list(messages) + [{"role": "system", "content":
+                            "Function calling is NOT available. Do not call any function or tool. "
+                            "Write your answer as plain text in exactly the format requested above."}]
+                        last_err = self._err_text(r)
+                        continue
+                    return fail(self._err_text(r))
+                if r.status_code == 400 and "response_format" in body:
+                    err = self._err_text(r)
+                    # only switch JSON mode off when the server actually complains about it -
+                    # a 400 caused by a bad key or model id must NOT disable it for the session
+                    if re.search(r"response_format|json", err, re.I):
+                        self._json_supported = False
+                        body.pop("response_format")
+                        continue
+                    return fail(err)
+                if r.status_code in (429, 500, 502, 503, 504):
+                    last_err = self._err_text(r)
+                    if r.status_code == 429 and re.search(r"per day|\(TPD\)|\(RPD\)", last_err, re.I):
+                        if self.s.stop_on_daily_limit:
+>                           raise DailyLimitReached(last_err)
+E                           servicemate.llm.DailyLimitReached: HTTP 429: Rate limit reached for model `openai/gpt-oss-20b` on tokens per day (TPD): Limit 200000, Used 199990
+
+servicemate\llm.py:259: DailyLimitReached
+=========================== short test summary info ===========================
+FAILED tests/test_open_issues.py::test_oi12_daily_limit_stops_eval_runs_and_empty_reasoning_reply_is_a_failure
+1 failed, 47 passed in 18.58s

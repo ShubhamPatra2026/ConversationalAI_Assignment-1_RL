@@ -266,6 +266,7 @@ def test_oi12_daily_limit_stops_eval_runs_and_empty_reasoning_reply_is_a_failure
                                              "Limit 200000, Used 199990"}}, 429)
     s = get_settings(provider="openai_compat", base_url=f"http://127.0.0.1:{srv.server_port}/v1",
                      model="openai/gpt-oss-20b", api_key="x")
+    s.stop_on_daily_limit = False      # independent of SM_STOP_ON_DAILY_LIMIT set by run_all_experiments.sh
     r = make_client(s).chat([{"role": "user", "content": "hi"}], "t")
     assert not r.ok and r.error.startswith("DAILY_LIMIT")          # app: visible failure, no long waiting
     s.stop_on_daily_limit = True
