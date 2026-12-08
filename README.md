@@ -41,9 +41,13 @@ press **▶ Start session**. Shortcut scripts: `run_app.sh` (Linux/macOS/VDI) an
 `python scripts/cli_chat.py`).
 
 ### Choosing the model
-**API keys are never committed.** Each person uses their own free key: run
-`python scripts/set_api_key.py` once (asks for the key with hidden input, writes `.env`, tests it).
-Without a key the app runs on the offline mock, or on a local model (see *Local model* below).
+**API keys are never committed.**
+* **Examiner / anyone, no setup:** open the hosted app (link on page 1 of the report). It runs on
+  Streamlit Community Cloud with the key in Streamlit's secret store, not in this repository – see
+  [docs/DEPLOY_STREAMLIT_CLOUD.md](docs/DEPLOY_STREAMLIT_CLOUD.md).
+* **Running it locally with the real model:** run `python scripts/set_api_key.py` once (asks for your
+  own free key with hidden input, writes `.env`, tests it).
+* **No key at all:** the app runs on the offline mock, or on a local model (see *Local model* below).
 
 | `.env` | Use |
 |---|---|

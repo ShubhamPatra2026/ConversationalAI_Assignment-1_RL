@@ -17,6 +17,23 @@ import streamlit as st
 # final experiment runs (logs/servicemate_log.jsonl must contain only those). Override with SM_LOG_NAME.
 os.environ.setdefault("SM_LOG_NAME", "app_log.jsonl")
 
+
+def _load_streamlit_secrets():
+    """Hosted app (Streamlit Community Cloud): the model settings and API key are entered once in the
+    app's Settings -> Secrets (never in the repository) and copied into the environment here, before
+    servicemate.config reads it. Locally this does nothing unless .streamlit/secrets.toml exists
+    (git-ignored); .env keeps working as before. Values already set in the environment win."""
+    try:
+        secrets = dict(st.secrets)
+    except Exception:          # no secrets file / not configured
+        return
+    for k, v in secrets.items():
+        if k.startswith("SM_") and not isinstance(v, dict) and k not in os.environ:
+            os.environ[k] = str(v).lower() if isinstance(v, bool) else str(v)
+
+
+_load_streamlit_secrets()
+
 from servicemate.agent import ServiceMate  # noqa: E402
 from servicemate.config import DATA_DIR, PRICES_PER_M, ROOT, get_settings  # noqa: E402
 from servicemate.db import SEED_MEMBERS, init_db, rows  # noqa: E402
@@ -74,7 +91,7 @@ with st.sidebar:
     base_url = st.text_input("Base URL", value=os.getenv("SM_BASE_URL", preset["base_url"]) if preset_name.startswith("Custom") else preset["base_url"],
                              disabled=preset["provider"] == "mock")
     model = st.text_input("Model id", value=preset["model"], disabled=preset["provider"] == "mock")
-    api_key = st.text_input("API key (kept in memory only; or set SM_API_KEY in .env)", type="password",
+    api_key = st.text_input("API key (optional - the configured key is used for the configured endpoint; kept in memory only)", type="password",
                             value="", disabled=preset["provider"] == "mock")
 
     with st.expander("3 · Experiment settings", expanded=False):
@@ -111,6 +128,11 @@ with st.sidebar:
         s = get_settings(**kw)
         if api_key:
             s.api_key = api_key
+        elif base_url.rstrip("/") != os.getenv("SM_BASE_URL", "").rstrip("/"):
+            # the stored key (.env / hosted secrets) is only ever sent to the endpoint it was configured for;
+            # a visitor who switches to another URL must type their own key - otherwise anyone using the hosted
+            # app could point "Base URL" at their own server and receive the key
+            s.api_key = ""
         return s
 
     c1, c2 = st.columns(2)

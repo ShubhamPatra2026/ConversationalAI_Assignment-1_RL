@@ -14,3 +14,7 @@ results/*_data/
 #   git add -f logs/servicemate_log.jsonl
 logs/*.jsonl
 .local_model_base
+# progress markers of run_all_experiments.sh (RESUME=1) - local only
+results/.done_*
+# Streamlit secrets (hosted app / local) - never commit
+.streamlit/secrets.toml
