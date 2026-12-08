@@ -32,7 +32,26 @@ def _load_streamlit_secrets():
             os.environ[k] = str(v).lower() if isinstance(v, bool) else str(v)
 
 
+def _clean_env():
+    """Remove spaces, line breaks and stray quotes pasted around the key / URL / model id
+    (Google answers "Please pass a valid API key" for a key with one extra space)."""
+    for k in ("SM_API_KEY", "SM_BASE_URL", "SM_MODEL", "SM_PROVIDER"):
+        v = os.environ.get(k)
+        if v is not None:
+            os.environ[k] = v.strip().strip('"').strip("'").strip().strip("\u201c\u201d").strip()
+
+
+def _key_source() -> str:
+    try:
+        if "SM_API_KEY" in st.secrets:
+            return "Streamlit secrets"
+    except Exception:
+        pass
+    return ".env / environment" if os.environ.get("SM_API_KEY") else "none"
+
+
 _load_streamlit_secrets()
+_clean_env()
 
 from servicemate.agent import ServiceMate  # noqa: E402
 from servicemate.config import DATA_DIR, PRICES_PER_M, ROOT, get_settings  # noqa: E402
@@ -92,7 +111,14 @@ with st.sidebar:
                              disabled=preset["provider"] == "mock")
     model = st.text_input("Model id", value=preset["model"], disabled=preset["provider"] == "mock")
     api_key = st.text_input("API key (optional - the configured key is used for the configured endpoint; kept in memory only)", type="password",
-                            value="", disabled=preset["provider"] == "mock")
+                            value="", disabled=preset["provider"] == "mock").strip()
+    if preset["provider"] != "mock":
+        _k = os.environ.get("SM_API_KEY", "")
+        _same = base_url.rstrip("/") == os.environ.get("SM_BASE_URL", "").rstrip("/")
+        # diagnostics only: where the key comes from and its length - never the key itself
+        st.caption(("Key typed above is used." if api_key else
+                    f"Configured key: {_key_source()}, {len(_k)} characters" + ("" if _k else " (missing!)") +
+                    ("" if _same or not _k else " - NOT sent: this URL differs from the configured SM_BASE_URL")))
 
     with st.expander("3 · Experiment settings", expanded=False):
         prompt_v = st.radio("System prompt", ["v2", "v1"], horizontal=True)
