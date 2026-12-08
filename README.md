@@ -41,6 +41,10 @@ press **▶ Start session**. Shortcut scripts: `run_app.sh` (Linux/macOS/VDI) an
 `python scripts/cli_chat.py`).
 
 ### Choosing the model
+**API keys are never committed.** Each person uses their own free key: run
+`python scripts/set_api_key.py` once (asks for the key with hidden input, writes `.env`, tests it).
+Without a key the app runs on the offline mock, or on a local model (see *Local model* below).
+
 | `.env` | Use |
 |---|---|
 | `SM_PROVIDER=mock` (default) | Offline, no key. A **deterministic rule-based stand-in** with the same interfaces (NLU JSON, ReAct steps). Good for demos, tests and locked-down machines. It is not an LLM – report LLM results from a real provider. |
