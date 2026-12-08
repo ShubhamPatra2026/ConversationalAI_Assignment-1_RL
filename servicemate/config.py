@@ -73,6 +73,10 @@ class Settings:
     max_tokens_nlu: int = int(_env("SM_MAXTOK_NLU", "300"))
     max_tokens_react: int = int(_env("SM_MAXTOK_REACT", "250"))
     max_tokens_respond: int = int(_env("SM_MAXTOK_RESPOND", "220"))
+    # short-term-memory summary; 0 = same as max_tokens_respond (a thinking model needs room to think first)
+    max_tokens_summarize: int = int(_env("SM_MAXTOK_SUMMARIZE", "0"))
+    # transport retries for 429 (per minute) / 5xx / timeouts; free endpoints can stay "busy" for minutes
+    max_retries: int = int(_env("SM_MAX_RETRIES", "10"))
     # reasoning models only (gpt-oss): "" = provider default (medium) | low | medium | high
     reasoning_effort: str = _env("SM_REASONING_EFFORT", "")
 

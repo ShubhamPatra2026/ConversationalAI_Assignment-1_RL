@@ -141,7 +141,8 @@ class ServiceMate:
             return fallback
         txt = "\n".join(f"{t['role']}: {t['content']}" for t in turns)
         r = self.llm.chat([{"role": "user", "content": render(self.summ_template, summary=prev or "(none)", turns=txt)}],
-                          purpose="stm_summarize", temperature=0.0, max_tokens=120, meta={"kind": "summarize", "fallback": fallback})
+                          purpose="stm_summarize", temperature=0.0,
+                          max_tokens=self.s.max_tokens_summarize or self.s.max_tokens_respond, meta={"kind": "summarize", "fallback": fallback})
         return r.text.strip() if r.ok and r.text.strip() else fallback
 
     def _call_read(self, tool: str, args: dict) -> dict:

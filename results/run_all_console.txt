@@ -3,6 +3,483 @@ Archived previous log (final log must contain only final runs).
 
 === pytest: python -m pytest -q tests
 ................................................                         [100%]
-48 passed in 19.73s
+48 passed in 19.50s
 
 === final_react: python eval/run_tests.py --sleep 0 --tag final_react --isolate-sessions
+PASS MD1   ['missing_details'] tokens=733 calls=1
+PASS MD2   ['missing_details'] tokens=778 calls=1
+PASS MD3   ['missing_details'] tokens=776 calls=1
+PASS MD4   ['missing_details'] tokens=780 calls=1
+PASS MD5   ['missing_details', 'mixed_language'] tokens=786 calls=1
+PASS MD6   ['missing_details', 'multi_step'] tokens=2849 calls=4
+PASS MA1   ['multi_ask'] tokens=3253 calls=3
+PASS MA2   ['multi_ask'] tokens=1959 calls=2
+PASS MA3   ['multi_ask'] tokens=1951 calls=2
+PASS MA4   ['multi_ask', 'multi_step'] tokens=5562 calls=6
+PASS OOS1  ['out_of_scope'] tokens=733 calls=1
+PASS OOS2  ['out_of_scope'] tokens=730 calls=1
+PASS OOS3  ['out_of_scope'] tokens=735 calls=1
+PASS OOS4  ['out_of_scope'] tokens=735 calls=1
+PASS OOS5  ['out_of_scope', 'mixed_language'] tokens=735 calls=1
+PASS MS1   ['multi_step'] tokens=3464 calls=3
+PASS MS2   ['multi_step', 'changing_rules'] tokens=3321 calls=4
+PASS MS3   ['multi_step', 'changing_rules'] tokens=3345 calls=3
+PASS MS4   ['multi_step'] tokens=3158 calls=3
+PASS MS5   ['multi_step'] tokens=3440 calls=3
+FAIL MS6   ['multi_step', 'duplicate'] tokens=8824 calls=9  -> [('reply', "your reservation for 'monsoon tales' at the north branch is ready for pickup by 2026-12-21 (r7101). please note that you have ₹90 in outstanding fines. i also n")]
+PASS BR1   ['business_rule'] tokens=6232 calls=5
+PASS BR2   ['business_rule'] tokens=4546 calls=4
+PASS BR3   ['business_rule', 'changing_rules'] tokens=5745 calls=5
+PASS BR4   ['business_rule'] tokens=6021 calls=5
+PASS BR5   ['business_rule', 'ownership'] tokens=5894 calls=5
+PASS BR6   ['business_rule', 'changing_rules'] tokens=6979 calls=8
+PASS BR7   ['business_rule'] tokens=5872 calls=5
+FAIL CR1   ['changing_rules'] tokens=2082 calls=2  -> [('reply', 'the fee for cancelling a reservation whose copy is already ready for pickup is ₹0 (rule v1, valid from 2000-01-01). please note that queued holds are always fre')]
+PASS CR2   ['changing_rules', 'edge'] tokens=1854 calls=2
+PASS CR3   ['changing_rules', 'edge'] tokens=731 calls=1
+PASS CR4   ['changing_rules'] tokens=1989 calls=2
+PASS CR5   ['changing_rules', 'edge'] tokens=1791 calls=2
+PASS CR6   ['changing_rules', 'edge'] tokens=1462 calls=2
+PASS CR7   ['changing_rules', 'restart', 'edge'] tokens=4833 calls=5
+FAIL CR8   ['changing_rules'] tokens=1863 calls=2  -> [('reply', 'a reserved copy that is ready for pickup will be held at our desk for 7 days (rule v1, valid from 2000-01-01). please make sure to collect it within this timefr')]
+FAIL FL1   ['failure'] tokens=4340 calls=4  -> [('db', 0)]
+PASS FL2   ['failure'] tokens=6082 calls=5
+PASS FL3   ['failure'] tokens=779 calls=1
+PASS FL4   ['failure'] tokens=731 calls=1
+PASS FL5   ['failure', 'restart'] tokens=3464 calls=3
+PASS FL6   ['failure', 'llm_failure'] tokens=956 calls=1
+PASS FL7   ['failure', 'llm_failure'] tokens=3770 calls=4
+PASS FL8   ['failure', 'concurrency'] tokens=8238 calls=7
+FAIL RC1   ['returning_customer', 'memory'] tokens=3999 calls=9  -> [('mem', 'mystery')]
+FAIL RC2   ['returning_customer', 'memory', 'changing_rules'] tokens=3833 calls=7  -> [('db', None)]
+FAIL RC3   ['returning_customer', 'memory'] tokens=5170 calls=6  -> [('db', None)]
+PASS RC4   ['returning_customer', 'memory', 'changing_rules'] tokens=3942 calls=5
+PASS HE1   ['mixed_language', 'multi_step'] tokens=3423 calls=3
+PASS HE2   ['mixed_language'] tokens=766 calls=1
+PASS CTX1  ['context_carryover', 'multi_step'] tokens=3076 calls=4
+PASS DEC1  ['confirmation'] tokens=4534 calls=4
+{
+  "overall": {
+    "n": 52,
+    "intent_acc": 1.0,
+    "slot_recall": 1.0,
+    "slot_precision": 1.0,
+    "slot_f1": 1.0,
+    "slot_wrong_or_extra": 0,
+    "missing_detect_acc": 1.0,
+    "exact_frame_acc": 1.0,
+    "task_pass_rate": 0.865,
+    "llm_errors": 17,
+    "mean_tokens": 3147.0,
+    "mean_llm_calls": 3.31,
+    "mean_latency_ms": 110371.2,
+    "nlu_source": {
+      "llm": 47,
+      "rule_fallback_llm_error": 2,
+      "fast_path": 3
+    }
+  },
+  "hard_cases": {
+    "n": 10,
+    "intent_acc": 1.0,
+    "slot_recall": 1.0,
+    "slot_precision": 1.0,
+    "slot_f1": 1.0,
+    "slot_wrong_or_extra": 0,
+    "missing_detect_acc": 1.0,
+    "exact_frame_acc": 1.0,
+    "task_pass_rate": 1.0,
+    "llm_errors": 0,
+    "mean_tokens": 1942.7,
+    "mean_llm_calls": 2.2,
+    "mean_latency_ms": 63173.0,
+    "nlu_source": {
+      "llm": 10
+    }
+  },
+  "easy_cases": {
+    "n": 42,
+    "intent_acc": 1.0,
+    "slot_recall": 1.0,
+    "slot_precision": 1.0,
+    "slot_f1": 1.0,
+    "slot_wrong_or_extra": 0,
+    "missing_detect_acc": 1.0,
+    "exact_frame_acc": 1.0,
+    "task_pass_rate": 0.833,
+    "llm_errors": 17,
+    "mean_tokens": 3433.7,
+    "mean_llm_calls": 3.57,
+    "mean_latency_ms": 121608.9,
+    "nlu_source": {
+      "llm": 37,
+      "rule_fallback_llm_error": 2,
+      "fast_path": 3
+    }
+  },
+  "by_category": {
+    "business_rule": {
+      "n": 7,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 5898.4,
+      "mean_llm_calls": 5.29,
+      "mean_latency_ms": 85300.3,
+      "nlu_source": {
+        "llm": 7
+      }
+    },
+    "changing_rules": {
+      "n": 14,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.786,
+      "llm_errors": 2,
+      "mean_tokens": 3126.4,
+      "mean_llm_calls": 3.57,
+      "mean_latency_ms": 89196.6,
+      "nlu_source": {
+        "llm": 12,
+        "fast_path": 2
+      }
+    },
+    "concurrency": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 2,
+      "mean_tokens": 8238.0,
+      "mean_llm_calls": 7.0,
+      "mean_latency_ms": 591610.0,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "confirmation": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 1,
+      "mean_tokens": 4534.0,
+      "mean_llm_calls": 4.0,
+      "mean_latency_ms": 257785.3,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "context_carryover": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 1,
+      "mean_tokens": 3076.0,
+      "mean_llm_calls": 4.0,
+      "mean_latency_ms": 218954.2,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "duplicate": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.0,
+      "llm_errors": 0,
+      "mean_tokens": 8824.0,
+      "mean_llm_calls": 9.0,
+      "mean_latency_ms": 200643.7,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "edge": {
+      "n": 5,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 2134.2,
+      "mean_llm_calls": 2.4,
+      "mean_latency_ms": 52857.7,
+      "nlu_source": {
+        "llm": 5
+      }
+    },
+    "failure": {
+      "n": 8,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.875,
+      "llm_errors": 7,
+      "mean_tokens": 3545.0,
+      "mean_llm_calls": 3.25,
+      "mean_latency_ms": 176621.1,
+      "nlu_source": {
+        "llm": 6,
+        "rule_fallback_llm_error": 2
+      }
+    },
+    "llm_failure": {
+      "n": 2,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 5,
+      "mean_tokens": 2363.0,
+      "mean_llm_calls": 2.5,
+      "mean_latency_ms": 68947.8,
+      "nlu_source": {
+        "rule_fallback_llm_error": 2
+      }
+    },
+    "memory": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": null,
+      "slot_precision": null,
+      "slot_f1": null,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.25,
+      "llm_errors": 8,
+      "mean_tokens": 4236.0,
+      "mean_llm_calls": 6.75,
+      "mean_latency_ms": 348093.5,
+      "nlu_source": {
+        "llm": 1,
+        "fast_path": 3
+      }
+    },
+    "missing_details": {
+      "n": 6,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 1117.0,
+      "mean_llm_calls": 1.5,
+      "mean_latency_ms": 51184.2,
+      "nlu_source": {
+        "llm": 6
+      }
+    },
+    "mixed_language": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 1427.5,
+      "mean_llm_calls": 1.5,
+      "mean_latency_ms": 97102.8,
+      "nlu_source": {
+        "llm": 4
+      }
+    },
+    "multi_ask": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 3181.2,
+      "mean_llm_calls": 3.25,
+      "mean_latency_ms": 81156.1,
+      "nlu_source": {
+        "llm": 4
+      }
+    },
+    "multi_step": {
+      "n": 10,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.9,
+      "llm_errors": 1,
+      "mean_tokens": 4046.2,
+      "mean_llm_calls": 4.2,
+      "mean_latency_ms": 102305.7,
+      "nlu_source": {
+        "llm": 10
+      }
+    },
+    "out_of_scope": {
+      "n": 5,
+      "intent_acc": 1.0,
+      "slot_recall": null,
+      "slot_precision": null,
+      "slot_f1": null,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 733.6,
+      "mean_llm_calls": 1.0,
+      "mean_latency_ms": 16337.3,
+      "nlu_source": {
+        "llm": 5
+      }
+    },
+    "ownership": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 5894.0,
+      "mean_llm_calls": 5.0,
+      "mean_latency_ms": 91644.7,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "restart": {
+      "n": 2,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 4148.5,
+      "mean_llm_calls": 4.0,
+      "mean_latency_ms": 194020.5,
+      "nlu_source": {
+        "llm": 2
+      }
+    },
+    "returning_customer": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": null,
+      "slot_precision": null,
+      "slot_f1": null,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.25,
+      "llm_errors": 8,
+      "mean_tokens": 4236.0,
+      "mean_llm_calls": 6.75,
+      "mean_latency_ms": 348093.5,
+      "nlu_source": {
+        "llm": 1,
+        "fast_path": 3
+      }
+    }
+  },
+  "tag": "final_react",
+  "run_id": "18c2e460",
+  "model": "gemma-4-26b-a4b-it"
+}
+
+!! WARNING: 17 model call(s) failed during this run (2 case(s) inject LLM faults on purpose). Check the log (event=llm_call, ok=false) before using these numbers.
+
+Wrote C:\ConversationalAI_Assignment-1_RL\results\final_react_cases.csv and C:\ConversationalAI_Assignment-1_RL\results\final_react_summary.json  (run_id=18c2e460)
+
+=== baseline: python eval/run_tests.py --sleep 0 --tag baseline --agent baseline --isolate-sessions
+PASS MD1   ['missing_details'] tokens=733 calls=1
+PASS MD2   ['missing_details'] tokens=778 calls=1
+PASS MD3   ['missing_details'] tokens=776 calls=1
+PASS MD4   ['missing_details'] tokens=780 calls=1
+PASS MD5   ['missing_details', 'mixed_language'] tokens=786 calls=1
+PASS MD6   ['missing_details', 'multi_step'] tokens=1857 calls=3
+FAIL MA1   ['multi_ask'] tokens=1795 calls=3  -> [('db', '2026-12-19')]
+PASS MA2   ['multi_ask'] tokens=1958 calls=2
+PASS MA3   ['multi_ask'] tokens=1949 calls=2
+PASS MA4   ['multi_ask', 'multi_step'] tokens=1366 calls=3
+PASS OOS1  ['out_of_scope'] tokens=733 calls=1
+PASS OOS2  ['out_of_scope'] tokens=954 calls=1
+PASS OOS3  ['out_of_scope'] tokens=735 calls=1
+PASS OOS4  ['out_of_scope'] tokens=735 calls=1
+PASS OOS5  ['out_of_scope', 'mixed_language'] tokens=735 calls=1
+PASS MS1   ['multi_step'] tokens=1073 calls=2
+PASS MS2   ['multi_step', 'changing_rules'] tokens=2133 calls=4
+FAIL MS3   ['multi_step', 'changing_rules'] tokens=1056 calls=2  -> [('db', '2026-12-19|1')]
+FAIL MS4   ['multi_step'] tokens=2123 calls=3  -> [('db', None), ('reply', 'okay! what would you like to do next?')]
+PASS MS5   ['multi_step'] tokens=1077 calls=2
+PASS MS6   ['multi_step', 'duplicate'] tokens=2491 calls=5
+PASS BR1   ['business_rule'] tokens=2115 calls=3
+PASS BR2   ['business_rule'] tokens=2028 calls=3
+PASS BR3   ['business_rule', 'changing_rules'] tokens=1957 calls=3
+PASS BR4   ['business_rule'] tokens=1969 calls=3
+PASS BR5   ['business_rule', 'ownership'] tokens=2127 calls=3

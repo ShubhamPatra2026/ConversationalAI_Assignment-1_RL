@@ -318,3 +318,18 @@ def test_oi12_react_step_wrapped_in_a_list_is_repaired(tmp_path, monkeypatch):
     assert isinstance(out, list)
     src = (ROOT / "servicemate" / "react.py").read_text(encoding="utf-8")
     assert src.count("unwrapped_single_item_list") == 2          # ReAct loop and baseline plan
+
+
+def test_oi12_summary_uses_configured_token_limit_and_retries_are_configurable():
+    src = (ROOT / "servicemate" / "agent.py").read_text(encoding="utf-8")
+    assert "max_tokens=120" not in src and "max_tokens_summarize or self.s.max_tokens_respond" in src
+    sys.path.insert(0, str(ROOT))
+    from servicemate.config import get_settings
+    from servicemate.llm import make_client
+    calls = {"n": 0}
+    srv = _fake_server({"error": {"message": "high demand"}}, 503)
+    s = get_settings(provider="openai_compat", base_url=f"http://127.0.0.1:{srv.server_port}/v1", model="m", api_key="x")
+    s.max_retries = 1
+    r = make_client(s).chat([{"role": "user", "content": "x"}], "t")
+    assert not r.ok and "503" in r.error
+    srv.shutdown()

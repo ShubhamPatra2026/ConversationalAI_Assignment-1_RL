@@ -221,7 +221,7 @@ class OpenAICompatClient(LLMClient):
             return LLMResponse("", count_messages(messages), 0, round((time.perf_counter() - t0) * 1000, 1),
                                self.model, ok=False, error=err, usage_source="estimated")
 
-        for attempt in range(10):  # transport-level retry with back-off (429 / 5xx / timeouts only)
+        for attempt in range(max(1, self.s.max_retries)):  # transport retry with back-off (429 / 5xx / timeouts only)
             try:
                 r = requests.post(self.url, headers=headers, json=body, timeout=self.s.request_timeout_s)
                 if r.status_code == 400 and re.search(r"model called a tool|tool_use_failed|Tool choice is none", r.text or "", re.I):
@@ -262,7 +262,8 @@ class OpenAICompatClient(LLMClient):
                         wait = float(r.headers.get("retry-after", 0))
                     except ValueError:
                         wait = 0
-                    time.sleep(min(65.0, max(wait + 0.5, 2.0 * (attempt + 1))))
+                    # back-off grows to 60 s: with SM_MAX_RETRIES=20 a busy endpoint gets ~10 min to recover
+                    time.sleep(min(65.0, max(wait + 0.5, 3.0 * (attempt + 1) if r.status_code >= 500 else 2.0 * (attempt + 1))))
                     continue
                 if r.status_code in _PERMANENT_4XX or 400 <= r.status_code < 500:
                     return fail(self._err_text(r))          # no point retrying a bad key / model id
@@ -292,7 +293,7 @@ class OpenAICompatClient(LLMClient):
                                    reasoning_tokens=rt, finish_reason=fin)
             except (requests.RequestException, ValueError, KeyError, IndexError) as e:
                 last_err = f"{type(e).__name__}: {str(e)[:160]}"
-                time.sleep(1.0 * (attempt + 1))
+                time.sleep(min(30.0, 2.0 * (attempt + 1)))
         return fail(last_err or "unknown")
 
 

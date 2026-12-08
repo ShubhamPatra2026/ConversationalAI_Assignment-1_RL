@@ -1,0 +1,426 @@
+{
+  "overall": {
+    "n": 52,
+    "intent_acc": 1.0,
+    "slot_recall": 1.0,
+    "slot_precision": 1.0,
+    "slot_f1": 1.0,
+    "slot_wrong_or_extra": 0,
+    "missing_detect_acc": 1.0,
+    "exact_frame_acc": 1.0,
+    "task_pass_rate": 0.865,
+    "llm_errors": 17,
+    "mean_tokens": 3147.0,
+    "mean_llm_calls": 3.31,
+    "mean_latency_ms": 110371.2,
+    "nlu_source": {
+      "llm": 47,
+      "rule_fallback_llm_error": 2,
+      "fast_path": 3
+    }
+  },
+  "hard_cases": {
+    "n": 10,
+    "intent_acc": 1.0,
+    "slot_recall": 1.0,
+    "slot_precision": 1.0,
+    "slot_f1": 1.0,
+    "slot_wrong_or_extra": 0,
+    "missing_detect_acc": 1.0,
+    "exact_frame_acc": 1.0,
+    "task_pass_rate": 1.0,
+    "llm_errors": 0,
+    "mean_tokens": 1942.7,
+    "mean_llm_calls": 2.2,
+    "mean_latency_ms": 63173.0,
+    "nlu_source": {
+      "llm": 10
+    }
+  },
+  "easy_cases": {
+    "n": 42,
+    "intent_acc": 1.0,
+    "slot_recall": 1.0,
+    "slot_precision": 1.0,
+    "slot_f1": 1.0,
+    "slot_wrong_or_extra": 0,
+    "missing_detect_acc": 1.0,
+    "exact_frame_acc": 1.0,
+    "task_pass_rate": 0.833,
+    "llm_errors": 17,
+    "mean_tokens": 3433.7,
+    "mean_llm_calls": 3.57,
+    "mean_latency_ms": 121608.9,
+    "nlu_source": {
+      "llm": 37,
+      "rule_fallback_llm_error": 2,
+      "fast_path": 3
+    }
+  },
+  "by_category": {
+    "business_rule": {
+      "n": 7,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 5898.4,
+      "mean_llm_calls": 5.29,
+      "mean_latency_ms": 85300.3,
+      "nlu_source": {
+        "llm": 7
+      }
+    },
+    "changing_rules": {
+      "n": 14,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.786,
+      "llm_errors": 2,
+      "mean_tokens": 3126.4,
+      "mean_llm_calls": 3.57,
+      "mean_latency_ms": 89196.6,
+      "nlu_source": {
+        "llm": 12,
+        "fast_path": 2
+      }
+    },
+    "concurrency": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 2,
+      "mean_tokens": 8238.0,
+      "mean_llm_calls": 7.0,
+      "mean_latency_ms": 591610.0,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "confirmation": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 1,
+      "mean_tokens": 4534.0,
+      "mean_llm_calls": 4.0,
+      "mean_latency_ms": 257785.3,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "context_carryover": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 1,
+      "mean_tokens": 3076.0,
+      "mean_llm_calls": 4.0,
+      "mean_latency_ms": 218954.2,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "duplicate": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.0,
+      "llm_errors": 0,
+      "mean_tokens": 8824.0,
+      "mean_llm_calls": 9.0,
+      "mean_latency_ms": 200643.7,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "edge": {
+      "n": 5,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 2134.2,
+      "mean_llm_calls": 2.4,
+      "mean_latency_ms": 52857.7,
+      "nlu_source": {
+        "llm": 5
+      }
+    },
+    "failure": {
+      "n": 8,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.875,
+      "llm_errors": 7,
+      "mean_tokens": 3545.0,
+      "mean_llm_calls": 3.25,
+      "mean_latency_ms": 176621.1,
+      "nlu_source": {
+        "llm": 6,
+        "rule_fallback_llm_error": 2
+      }
+    },
+    "llm_failure": {
+      "n": 2,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 5,
+      "mean_tokens": 2363.0,
+      "mean_llm_calls": 2.5,
+      "mean_latency_ms": 68947.8,
+      "nlu_source": {
+        "rule_fallback_llm_error": 2
+      }
+    },
+    "memory": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": null,
+      "slot_precision": null,
+      "slot_f1": null,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.25,
+      "llm_errors": 8,
+      "mean_tokens": 4236.0,
+      "mean_llm_calls": 6.75,
+      "mean_latency_ms": 348093.5,
+      "nlu_source": {
+        "llm": 1,
+        "fast_path": 3
+      }
+    },
+    "missing_details": {
+      "n": 6,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 1117.0,
+      "mean_llm_calls": 1.5,
+      "mean_latency_ms": 51184.2,
+      "nlu_source": {
+        "llm": 6
+      }
+    },
+    "mixed_language": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 1427.5,
+      "mean_llm_calls": 1.5,
+      "mean_latency_ms": 97102.8,
+      "nlu_source": {
+        "llm": 4
+      }
+    },
+    "multi_ask": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 3181.2,
+      "mean_llm_calls": 3.25,
+      "mean_latency_ms": 81156.1,
+      "nlu_source": {
+        "llm": 4
+      }
+    },
+    "multi_step": {
+      "n": 10,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.9,
+      "llm_errors": 1,
+      "mean_tokens": 4046.2,
+      "mean_llm_calls": 4.2,
+      "mean_latency_ms": 102305.7,
+      "nlu_source": {
+        "llm": 10
+      }
+    },
+    "out_of_scope": {
+      "n": 5,
+      "intent_acc": 1.0,
+      "slot_recall": null,
+      "slot_precision": null,
+      "slot_f1": null,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 733.6,
+      "mean_llm_calls": 1.0,
+      "mean_latency_ms": 16337.3,
+      "nlu_source": {
+        "llm": 5
+      }
+    },
+    "ownership": {
+      "n": 1,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 5894.0,
+      "mean_llm_calls": 5.0,
+      "mean_latency_ms": 91644.7,
+      "nlu_source": {
+        "llm": 1
+      }
+    },
+    "restart": {
+      "n": 2,
+      "intent_acc": 1.0,
+      "slot_recall": 1.0,
+      "slot_precision": 1.0,
+      "slot_f1": 1.0,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 1.0,
+      "llm_errors": 0,
+      "mean_tokens": 4148.5,
+      "mean_llm_calls": 4.0,
+      "mean_latency_ms": 194020.5,
+      "nlu_source": {
+        "llm": 2
+      }
+    },
+    "returning_customer": {
+      "n": 4,
+      "intent_acc": 1.0,
+      "slot_recall": null,
+      "slot_precision": null,
+      "slot_f1": null,
+      "slot_wrong_or_extra": 0,
+      "missing_detect_acc": 1.0,
+      "exact_frame_acc": 1.0,
+      "task_pass_rate": 0.25,
+      "llm_errors": 8,
+      "mean_tokens": 4236.0,
+      "mean_llm_calls": 6.75,
+      "mean_latency_ms": 348093.5,
+      "nlu_source": {
+        "llm": 1,
+        "fast_path": 3
+      }
+    }
+  },
+  "tag": "final_react",
+  "run_id": "18c2e460",
+  "model": "gemma-4-26b-a4b-it",
+  "settings": {
+    "provider": "openai_compat",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "model": "gemma-4-26b-a4b-it",
+    "request_timeout_s": 60,
+    "temp_nlu": 0.0,
+    "temp_react": 0.0,
+    "temp_respond": 0.3,
+    "max_tokens_nlu": 10000,
+    "max_tokens_react": 10000,
+    "max_tokens_respond": 10000,
+    "reasoning_effort": "",
+    "system_prompt_version": "v2",
+    "nlu_strategy": "few_shot",
+    "react_max_steps": 6,
+    "agent_mode": "react",
+    "stm_strategy": "summary_buffer",
+    "stm_window_turns": 4,
+    "ltm_ranking": "hybrid",
+    "ltm_top_k": 5,
+    "context_budget": 3000,
+    "reply_reserve": 300,
+    "budget_strategy": "priority",
+    "use_fast_path": true,
+    "use_guard": true,
+    "llm_health_check": true,
+    "stop_on_daily_limit": true,
+    "fault_injection": "",
+    "random_seed": 42,
+    "db_path": "C:\\ConversationalAI_Assignment-1_RL\\data\\library.db",
+    "state_dir": "C:\\ConversationalAI_Assignment-1_RL\\data\\state",
+    "log_path": "C:\\ConversationalAI_Assignment-1_RL\\logs\\servicemate_log.jsonl"
+  }
+}

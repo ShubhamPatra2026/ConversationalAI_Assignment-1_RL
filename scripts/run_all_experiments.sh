@@ -18,6 +18,7 @@
 set -eo pipefail
 cd "$(dirname "$0")/.."
 export SM_STOP_ON_DAILY_LIMIT=1      # every script stops if the provider's daily quota runs out (no fallback results)
+export SM_MAX_RETRIES="${SM_MAX_RETRIES:-20}"   # free endpoints answer "503 high demand" for minutes at a time
 SLEEP="${SLEEP:-0}"
 CONV_PER_DAY="${CONV_PER_DAY:-400}"
 TURNS_PER_CONV="${TURNS_PER_CONV:-6}"
