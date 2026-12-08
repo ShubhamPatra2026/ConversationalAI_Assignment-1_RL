@@ -13,12 +13,16 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from servicemate.agent import ServiceMate
-from servicemate.config import DATA_DIR, PRICES_PER_M, ROOT, get_settings
-from servicemate.db import SEED_MEMBERS, init_db, rows
-from servicemate.memory import LongTermMemory
-from servicemate.rules import RuleBook, RuleError
-from servicemate.tools import TOOL_SPECS
+# Interactive sessions get their OWN log file, so trying the app never adds lines to the log of the
+# final experiment runs (logs/servicemate_log.jsonl must contain only those). Override with SM_LOG_NAME.
+os.environ.setdefault("SM_LOG_NAME", "app_log.jsonl")
+
+from servicemate.agent import ServiceMate  # noqa: E402
+from servicemate.config import DATA_DIR, PRICES_PER_M, ROOT, get_settings  # noqa: E402
+from servicemate.db import SEED_MEMBERS, init_db, rows  # noqa: E402
+from servicemate.memory import LongTermMemory  # noqa: E402
+from servicemate.rules import RuleBook, RuleError  # noqa: E402
+from servicemate.tools import TOOL_SPECS  # noqa: E402
 
 st.set_page_config(page_title="ServiceMate · City Library", page_icon="📚", layout="wide")
 

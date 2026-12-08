@@ -48,6 +48,8 @@ press **▶ Start session**. Shortcut scripts: `run_app.sh` (Linux/macOS/VDI) an
 
 You can also switch provider/model in the sidebar (the key typed there stays in memory only).
 
+The Streamlit app writes its sessions to `logs/app_log.jsonl` (not to the experiment log; `SM_LOG_NAME` overrides).
+
 ### Local model (offline, no API key) – laptop or BITS VDI
 ServiceMate can run on an open-weight model on your own machine through **Ollama** (free, offline once
 downloaded). Set it up once, then start the app on it – `.env` is not changed:
@@ -243,7 +245,7 @@ Gemma 4 has no paid tier, so its logged cost is 0 and the monthly cost (Task 5c)
 tokens at Flash-Lite's paid rate (`PRICE_MODEL`, `servicemate/config.py` `PRICES_PER_M`). Free-tier
 limits are per project and change without notice: check them at aistudio.google.com/rate-limit.
 Gemma 4 writes its thinking as `<thought>…</thought>` before the answer (up to ~1,200 tokens, so
-`SM_MAXTOK_NLU/REACT/RESPOND` = 2048 / 2048 / 1536 in `.env`); `llm.py` removes it and logs its size as `reasoning_tokens`. The free endpoint often answers *503 high demand*; the client retries
+`SM_MAXTOK_NLU/REACT/RESPOND` = 4096 each in `.env`; an open policy question needed > 1,500); `llm.py` removes it and logs its size as `reasoning_tokens`. The free endpoint often answers *503 high demand*; the client retries
 (5xx back-off) and an evaluation run stops cleanly if a daily quota is used up – rerun with `RESUME=1`.
 Earlier Groq models (`llama-3.1-8b-instant`, `llama-3.3-70b-versatile`) are no longer available to the
 project's key; gpt-oss support (tool-call recovery, reasoning tokens) is kept in `llm.py`.
