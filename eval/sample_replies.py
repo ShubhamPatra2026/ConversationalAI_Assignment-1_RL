@@ -53,7 +53,17 @@ def candidate_turns(recs: list[dict], tag: str) -> tuple[str, list[dict]]:
     recs = [r for r in recs if r.get("run_tag") == tag]
     if not recs:
         sys.exit(f"run tag '{tag}' is not in the log")
-    run_id = next(r["run_id"] for r in reversed(recs) if r["event"] == "turn_end")
+    # the latest COMPLETE run of the tag (same rule as report_from_log.py); an interrupted run that
+    # was re-run with RESUME=1 stays in the log and must not be sampled
+    aborted = {r["run_id"] for r in recs if r["event"] == "run_aborted"}
+    done = [r["run_id"] for r in recs if r["event"] == "run_end" and r["run_id"] not in aborted]
+    if done:
+        run_id = done[-1]
+    else:
+        run_id = next((r["run_id"] for r in reversed(recs) if r["event"] == "turn_end"), None)
+        if run_id is None:
+            sys.exit(f"run tag '{tag}' has no replies in the log")
+        print(f"!! WARNING: no complete run of '{tag}' in the log - sampling the unfinished run {run_id}")
     user = {(r.get("session_id"), r.get("turn")): r.get("user_text", "")
             for r in recs if r["event"] == "turn_start" and r["run_id"] == run_id}
     out = []

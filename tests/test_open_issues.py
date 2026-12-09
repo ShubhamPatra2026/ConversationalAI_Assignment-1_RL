@@ -333,3 +333,39 @@ def test_oi12_summary_uses_configured_token_limit_and_retries_are_configurable()
     r = make_client(s).chat([{"role": "user", "content": "x"}], "t")
     assert not r.ok and "503" in r.error
     srv.shutdown()
+
+
+# ---------------------------------------------------------------- OI-12 (resumed runs)
+def test_oi12_report_uses_only_the_latest_complete_run_of_a_tag(tmp_path):
+    """An interrupted run of a tag (RESUME=1 re-runs it in the SAME log) must not be pooled with the
+    finished run: tokens/turn, latency, errors and the monthly cost come from one complete run only."""
+    run(["eval/run_tests.py", "--tag", "full", "--cases", "MD1", "MA1"], tmp_path)
+    log = tmp_path / "logs" / "servicemate_log.jsonl"
+    lines = log.read_text(encoding="utf-8").splitlines()
+    # make that first run look interrupted: drop its run_end and give it huge, failing model calls
+    partial = []
+    for l in lines:
+        r = json.loads(l)
+        if r["event"] == "run_end":
+            continue
+        if r["event"] == "llm_call":
+            r.update(prompt_tokens=99999, total_tokens=99999, latency_ms=999999, ok=False)
+        partial.append(json.dumps(r))
+    log.write_text("\n".join(partial) + "\n", encoding="utf-8")
+    partial_id = json.loads(partial[0])["run_id"]
+    run(["eval/run_tests.py", "--tag", "full", "--cases", "MD1", "MA1"], tmp_path)      # the complete run
+    complete_id = json.loads((tmp_path / "results" / "full_summary.json").read_text(encoding="utf-8"))["run_id"]
+    assert complete_id != partial_id
+    run(["eval/report_from_log.py", "--tags", "full", "--cost", "--before", "full", "--after", "full"], tmp_path)
+    rep = json.loads((tmp_path / "results" / "log_report.json").read_text(encoding="utf-8"))["full"]
+    assert rep["latest_run_id"] == complete_id and rep["run_ids"] == [complete_id]
+    assert rep["run_complete"] is True and set(rep["run_ids_in_log_for_tag"]) == {partial_id, complete_id}
+    assert rep["llm_errors"] == 0 and rep["tokens_per_turn"] < 99999
+    complete_turns = sum(1 for l in log.read_text(encoding="utf-8").splitlines()
+                         if json.loads(l)["event"] == "turn_end" and json.loads(l)["run_id"] == complete_id)
+    assert rep["turns"] == complete_turns
+    # the quality sample is drawn from the same complete run
+    run(["eval/sample_replies.py", "sample", "--tag", "full", "--n", "3", "--seed", "1"], tmp_path)
+    import csv
+    with (tmp_path / "results" / "quality_sheet_full_raterA.csv").open(encoding="utf-8-sig") as f:
+        assert {r["run_id"] for r in csv.DictReader(f)} == {complete_id}

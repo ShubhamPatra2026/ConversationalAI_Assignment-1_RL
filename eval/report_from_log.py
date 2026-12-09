@@ -40,6 +40,12 @@ def p95(xs):
 
 
 def summarize_tag(recs):
+    # Every number of a tag comes from ONE run: the latest complete run of the tag (OI-12 / RESUME=1:
+    # an interrupted run of the same tag stays in the log and must not be pooled with the final one).
+    all_run_ids = sorted({r["run_id"] for r in recs})
+    chosen = select_run(recs)
+    if chosen:
+        recs = [r for r in recs if r["run_id"] == chosen]
     llm = [r for r in recs if r["event"] == "llm_call"]
     tools = [r for r in recs if r["event"] == "tool_call"]
     turns = [r for r in recs if r["event"] == "turn_end"]
@@ -49,6 +55,8 @@ def summarize_tag(recs):
         by_purpose[r["purpose"].split("_")[0] if r["purpose"].startswith("respond") else r["purpose"]].append(r)
     out = {
         "run_ids": sorted({r["run_id"] for r in recs}),
+        "run_ids_in_log_for_tag": all_run_ids,
+        "run_complete": bool(chosen) and any(r["event"] == "run_end" for r in recs),
         "models": sorted({r["model"] for r in llm}),
         "turns": len(turns),
         "llm_calls": len(llm),
@@ -83,8 +91,8 @@ def summarize_tag(recs):
         "refusals_out_of_scope": sum(1 for r in recs if r["event"] == "refusal"),
         "budget_cuts": sum(len(r.get("cut", [])) for r in recs if r["event"] == "budget"),
     }
-    # case-level numbers come from the LATEST run of this tag (a tag can be re-run)
-    latest = _latest_run(recs, ("case_result", "nlu_case"))
+    # case-level numbers come from the same run as everything above
+    latest = chosen or _latest_run(recs, ("case_result", "nlu_case"))
     cases = [r for r in cases if r["run_id"] == latest]
     if cases:
         out["latest_run_id"] = latest
@@ -119,6 +127,18 @@ def _rate(recs, event, hit, counted):
     return round(sum(1 for r in rs if hit(r)) / len(rs), 3) if rs else None
 
 
+def select_run(recs) -> str | None:
+    """The run of a tag that the report uses: the latest run that finished (run_end, no run_aborted);
+    if none finished, the latest run with test-case results (marked run_complete=False in the report).
+    None for tags without test-case runs (app sessions, demo scripts that start one process per
+    session): their records are used as they are."""
+    aborted = {r["run_id"] for r in recs if r["event"] == "run_aborted"}
+    done = [r["run_id"] for r in recs if r["event"] == "run_end" and r["run_id"] not in aborted]
+    if done:
+        return done[-1]
+    return _latest_run(recs, ("case_result", "nlu_case"))
+
+
 def _latest_run(recs, events) -> str | None:
     last = None
     for r in recs:
@@ -128,8 +148,8 @@ def _latest_run(recs, events) -> str | None:
 
 
 def expected_vs_actual(recs, category: str | None) -> list[dict]:
-    """Every check (passing and failing) of the latest run, from case_result events - OI-03."""
-    latest = _latest_run(recs, ("case_result",))
+    """Every check (passing and failing) of the reported run, from case_result events - OI-03."""
+    latest = select_run(recs) or _latest_run(recs, ("case_result",))
     out = []
     for r in recs:
         if r["event"] != "case_result" or r["run_id"] != latest:
@@ -158,7 +178,7 @@ def evaluations(recs) -> dict:
 
 def state_changes(recs, case_ids: list[str]) -> list[dict]:
     """Turn-by-turn conversation-state changes of the latest run (state_change events) - Task 4a, OI-09."""
-    latest = _latest_run(recs, ("state_change",))
+    latest = select_run(recs) or _latest_run(recs, ("state_change",))
     out = []
     for r in recs:
         if r["event"] == "state_change" and r["run_id"] == latest and (not case_ids or r.get("case_id") in case_ids):
@@ -244,8 +264,13 @@ def main():
         report[t]["cost_per_turn_usd"] = round(report[t]["cost_usd_logged"] / max(1, report[t]["turns"]), 7)
     for t, s in report.items():
         print(f"\n=== run_tag={t}  run_ids={s['run_ids']}  models={s['models']}")
+        if len(s.get("run_ids_in_log_for_tag", [])) > 1:
+            print(f"  (log holds {len(s['run_ids_in_log_for_tag'])} runs of this tag; numbers below are from run "
+                  f"{s.get('latest_run_id')} only)")
+        if s.get("latest_run_id") and not s.get("run_complete"):
+            print("  !! WARNING: no complete run of this tag in the log (no run_end) - numbers are from an UNFINISHED run")
         for k, v in s.items():
-            if k not in ("run_ids", "models"):
+            if k not in ("run_ids", "models", "run_ids_in_log_for_tag"):
                 print(f"  {k}: {v}")
     if a.checks is not None:
         import csv as _csv
