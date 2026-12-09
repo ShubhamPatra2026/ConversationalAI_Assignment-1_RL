@@ -139,7 +139,8 @@ def run_checks(case, replies, run_dir: Path, settings) -> list[dict]:
         elif t == "mem":
             r = mconn.execute("SELECT value FROM facts WHERE member_id=? AND key=? AND status='active'", (case["member"], chk["key"])).fetchone()
             got = r[0] if r else None
-            ok = got == chk["equals"]
+            # a remembered value is the same fact whatever its capitalisation ("mystery" = "Mystery")
+            ok = got == chk["equals"] or (got is not None and chk["equals"] is not None and _same(got, chk["equals"]))
             target, expected = f"memory {chk['key']}", chk["equals"]
             actual = "absent" if got is None else ("same as expected" if ok else "a different value")
         elif t == "mem_absent_everywhere":

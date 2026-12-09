@@ -20,3 +20,10 @@ Problems we expected / measure with `eval/run_tests.py --prompt v1`:
 
 Fill in the measured numbers from `results/prompt_v1_summary.json` vs `results/final_react_summary.json`
 and the `guard` counts from `python eval/report_from_log.py --tags prompt_v1 final_react`.
+
+## ReAct planner prompt (`react_prompt.txt`) – fixes after the first real-model run (2026-12-09)
+| Change | Why (failing case in the first gemma-4-26b run) |
+|---|---|
+| reserve_book also when no copy is free or check_availability fails | FL1: availability service down → model gave up; RC2: no copy at North → model offered South in free text |
+| No home-made yes/no questions about changes | RC2: the member's "yes" to the model's own question could not be acted on |
+Code safeguards added at the same time (agent.py): duplicate reservation answered from the database before planning (MS6), and rule answers always state an upcoming rule change (CR1, CR8).

@@ -514,7 +514,18 @@ class ServiceMate:
             template = responder.read_result(name, res, self.session_date, question=text)
             st.active_task = None
             use_llm = (name == "policy_question") or not self.s.use_fast_path
-            return " ".join(notes + [self._compose(name, text, {"tool_result": res, "session_date": self.session_date}, template, set(), use_llm)])
+            reply = self._compose(name, text, {"tool_result": res, "session_date": self.session_date}, template, set(), use_llm)
+            if name == "policy_question" and res["ok"]:
+                reply = self._keep_upcoming_changes(reply, template, res.get("data") or {})
+            return " ".join(notes + [reply])
+
+        if name == "reserve_book":
+            dup = self._existing_reservation(slots)
+            if dup:
+                st.active_task = None
+                self.logger.log("precheck", intent=name, result="already_reserved", res_id=dup["res_id"])
+                life.append({"stage": "plan", "detail": f"precheck: already reserved ({dup['res_id']}) -> no new reservation", "tokens": 0})
+                return " ".join(notes + [responder.already_reserved(dup)])
 
         # ---- ReAct agent ----
         out = self.agent.run(name, slots, self.session_date, prompt_builder=self.react_prompt_builder(name, text))
@@ -540,6 +551,37 @@ class ServiceMate:
         st.active_task = None
         facts = {"steps": [{"action": s_["action"], "observation": s_["obs"]} for s_ in out.steps], "draft": out.text}
         return " ".join(notes + [self._compose(name, text, facts, out.text, set(), use_llm=False if self.s.provider == "mock" else True)])
+
+    def _existing_reservation(self, slots: dict) -> dict | None:
+        """An active reservation of the same book by this member (business rule: one per book).
+        Checked before planning, so a repeated request is answered honestly as a duplicate
+        instead of depending on the model to try the tool and read its error."""
+        book_id = slots.get("book_id")
+        if not book_id and slots.get("title"):
+            hits = [b for b in self.catalog if b["title"].strip().lower() == str(slots["title"]).strip().lower()]
+            book_id = hits[0]["book_id"] if len(hits) == 1 else None
+        if not book_id:
+            return None
+        r = self.conn.execute(
+            "SELECT r.res_id, r.branch, r.status, r.pickup_deadline, b.title FROM reservations r JOIN books b USING(book_id) "
+            "WHERE r.member_id=? AND r.book_id=? AND r.status IN ('queued','ready') ORDER BY r.created_date DESC LIMIT 1",
+            (self.member_id, book_id)).fetchone()
+        return dict(r) if r else None
+
+    @staticmethod
+    def _keep_upcoming_changes(reply: str, template: str, data: dict) -> str:
+        """Changing rules: a rule answer must also say when the rule changes. If the model's reply
+        leaves out an upcoming change that the grounded template states, that sentence is added."""
+        import re
+        dates = {u.get("from") for u in data.get("upcoming_changes") or [] if u.get("from")}
+        missing = [d for d in sorted(dates) if d not in reply]
+        if not missing:
+            return reply
+        parts = re.split(r"(?<=[.])\s+|\n", template)
+        add = [p.strip() for p in parts if any(d in p for d in missing) and p.strip()]
+        if not add:
+            return reply
+        return reply.rstrip() + "\n" + " ".join(add)
 
     # ================================================================ changes
     def _apply_pending(self, life: list) -> str:

@@ -81,6 +81,14 @@ def ask_missing(missing: str, intent: str) -> str:
     return SLOT_QUESTION.get(missing, f"Could you tell me the {missing.replace('|', ' or ')}?")
 
 
+def already_reserved(r: dict) -> str:
+    where = f" at {r['branch']} branch" if r.get("branch") else ""
+    state = "ready for pickup" + (f" until {r['pickup_deadline']}" if r.get("pickup_deadline") else "") \
+        if r.get("status") == "ready" else "in the queue"
+    return (f"You already have a reservation for '{r['title']}'{where} ({r['res_id']}, {state}), "
+            "so I did not make a second one. Nothing on your account was changed.")
+
+
 def tool_failed(tool: str, message: str, changed: bool = False) -> str:
     base = f"Sorry - I couldn't complete that: {message}"
     if not changed:
