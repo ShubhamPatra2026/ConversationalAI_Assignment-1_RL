@@ -479,6 +479,12 @@ class ServiceMate:
                 slots["book_id"], slots["title"] = st.slots["book_id"], st.slots.get("title")
         if name == "cancel_reservation" and not (slots.get("res_id") or slots.get("title")) and st.recent_slot("res_id"):
             slots["res_id"] = st.slots["res_id"]
+        if name == "cancel_reservation" and not slots.get("res_id") and slots.get("title"):
+            # the reservation id comes from the database, never from the model (a real run invented "R789")
+            rid = self._reservation_id_by_title(slots["title"])
+            if rid:
+                slots["res_id"] = rid
+                self.logger.log("precheck", intent=name, result="res_id_from_db", res_id=rid)
         if name == "renew_loan" and not (slots.get("loan_id") or slots.get("title")) and st.recent_slot("loan_id"):
             slots["loan_id"] = st.slots["loan_id"]
         if name == "reserve_book" and not slots.get("branch"):
@@ -567,6 +573,19 @@ class ServiceMate:
             "WHERE r.member_id=? AND r.book_id=? AND r.status IN ('queued','ready') ORDER BY r.created_date DESC LIMIT 1",
             (self.member_id, book_id)).fetchone()
         return dict(r) if r else None
+
+    def _reservation_id_by_title(self, title: str) -> str | None:
+        """The member's one active reservation whose book title matches; None if none or ambiguous."""
+        t = str(title).strip().lower()
+        if not t:
+            return None
+        rs = self.conn.execute(
+            "SELECT r.res_id, b.title FROM reservations r JOIN books b USING(book_id) "
+            "WHERE r.member_id=? AND r.status IN ('queued','ready')", (self.member_id,)).fetchall()
+        exact = [r["res_id"] for r in rs if r["title"].strip().lower() == t]
+        part = [r["res_id"] for r in rs if t in r["title"].strip().lower()]
+        hits = exact or part
+        return hits[0] if len(hits) == 1 else None
 
     @staticmethod
     def _keep_upcoming_changes(reply: str, template: str, data: dict) -> str:

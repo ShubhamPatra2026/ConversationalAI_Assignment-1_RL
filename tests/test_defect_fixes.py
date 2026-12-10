@@ -165,3 +165,37 @@ def test_close_releases_database_files(make_sm, datadir):
     for p in list(datadir.glob("*.db")) + list(datadir.glob("*.db-*")):   # Windows: this raises WinError 32 if still open
         p.unlink()
     assert not list(datadir.glob("*.db"))
+
+
+# ---------------------------------------------------------------- defects found in the real-model runs
+def test_real_run_defects_duplicate_upcoming_rule_and_ids_from_db(make_sm):
+    """Real gemma-4-26b runs (2026-12-09/10): MS6 repeated reservation not called a duplicate, CR8 rule
+    answer without its upcoming change, RC3 model invented a reservation id ("R789")."""
+    from servicemate.responder import policy_answer
+    sm = make_sm()
+    try:
+        sm.handle("Reserve Monsoon Tales at North")
+        sm.handle("yes")
+        # MS6: the second request is answered from the database, without a new reservation
+        dup = sm._existing_reservation({"title": "monsoon tales"})
+        assert dup and dup["status"] in ("ready", "queued")
+        assert "already" in sm.handle("Reserve Monsoon Tales at North").reply.lower()
+        n = sm.conn.execute("SELECT COUNT(*) FROM reservations WHERE member_id='M1001' AND book_id='B003'").fetchone()[0]
+        assert n == 1
+        # RC3: the id to cancel comes from the database (exact or partial title), never from the model
+        assert sm._reservation_id_by_title("Monsoon Tales") == dup["res_id"]
+        assert sm._reservation_id_by_title("monsoon") == dup["res_id"]
+        assert sm._reservation_id_by_title("Some Other Book") is None
+    finally:
+        sm.close()
+    # CR1/CR8: a reply that leaves out an upcoming rule change gets the grounded sentence added
+    data = {"session_date": "2026-12-20", "upcoming_changes": [
+        {"rule_id": "HOLD_PICKUP_DAYS", "from": "2027-01-01", "old": 7, "new": 3, "unit": "days", "description": "x"}],
+        "rules": [{"rule_id": "HOLD_PICKUP_DAYS", "value": 7, "unit": "days", "version": "v1", "valid_from": "2000-01-01",
+                   "description": "Days a ready reservation is held for pickup"}]}
+    template = policy_answer("how long will a reserved book be held for pickup?", data) or \
+        "Note: from 2027-01-01 this changes to 3 days."
+    from servicemate.agent import ServiceMate
+    out = ServiceMate._keep_upcoming_changes("Held for 7 days.", template, data)
+    assert "2027-01-01" in out and out.startswith("Held for 7 days.")
+    assert ServiceMate._keep_upcoming_changes("7 days, 3 days from 2027-01-01", template, data) == "7 days, 3 days from 2027-01-01"
